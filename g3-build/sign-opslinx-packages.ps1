@@ -85,8 +85,10 @@ function Write-ReleaseManifest($Paths) {
 if ($OpsTalXMsi) {
     if (!$OpsTalXVersion -or !$ConferenceSignerThumbprint) { throw 'Missing OpsTalX release metadata' }
     Write-ReleaseManifest $packages
-    $build = $version.Split('.')[-1]
-    & ./g3-build/conference-bundle/Build-ConferenceBundle.ps1 -OpsLinXRelease outputs -OpsTalXMsi $OpsTalXMsi -Output outputs -Build $build -OpsTalXVersion $OpsTalXVersion -SignTool $sdk.FullName -SignerThumbprint $ConferenceSignerThumbprint
+    if ($version -notmatch '-g3\.(?<train>[0-9]+)\.(?<build>[0-9]+)$') {
+        throw "Unexpected OpsLinX version $version"
+    }
+    & ./g3-build/conference-bundle/Build-ConferenceBundle.ps1 -OpsLinXRelease outputs -OpsTalXMsi $OpsTalXMsi -Output outputs -Build $Matches.build -ReleaseTrain ([int]$Matches.train) -OpsTalXVersion $OpsTalXVersion -SignTool $sdk.FullName -SignerThumbprint $ConferenceSignerThumbprint
     python g3-build/build-setup-launchers.py --version $version --bundle-directory outputs
     if ($LASTEXITCODE) { throw 'Bundled update launcher build failed' }
     foreach ($name in $names) { Sign-File "outputs/$name.exe" }

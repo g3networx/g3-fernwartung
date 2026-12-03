@@ -16,8 +16,21 @@ $manifest = Join-Path $PSScriptRoot 'ConferenceBundle.manifest'
 $source = Join-Path $PSScriptRoot 'ConferenceBundle.cs'
 $linxRelease = (Resolve-Path $OpsLinXRelease).Path
 $talxMsi = (Resolve-Path $OpsTalXMsi).Path
-$outputPath = (New-Item -ItemType Directory -Path $Output -Force).FullName
-$checksums = Get-Content -Raw (Join-Path $linxRelease 'opslinx-signatures.json') | ConvertFrom-Json
+
+function Get-MsiProductVersion([string]$File) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($File, 0))
+    $query = 'SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion'''
+    $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, @($query))
+    try {
+        $null = $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+        $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+        if ($null -eq $record) { throw "ProductVersion missing from $File" }
+        [version]$record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, @(1))
+    } finally {
+        $null = $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null)
+    }
+}
 
 function Get-VerifiedHash([string]$File) {
     $signature = Get-AuthenticodeSignature -LiteralPath $File
@@ -29,6 +42,12 @@ function Get-VerifiedHash([string]$File) {
 }
 
 $talxHash = Get-VerifiedHash $talxMsi
+$msiVersion = Get-MsiProductVersion $talxMsi
+if ($msiVersion -ne $OpsTalXVersion) {
+    throw "OpsTalX MSI version $msiVersion does not match the requested release $OpsTalXVersion"
+}
+$outputPath = (New-Item -ItemType Directory -Path $Output -Force).FullName
+$checksums = Get-Content -Raw (Join-Path $linxRelease 'opslinx-signatures.json') | ConvertFrom-Json
 $metadata = [IO.Path]::GetTempFileName()
 try {
     foreach ($variant in @(
