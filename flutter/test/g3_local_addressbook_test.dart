@@ -8,21 +8,29 @@ import 'package:flutter_hbb/g3_local_addressbook_store.dart';
 import 'package:flutter_hbb/g3_local_addressbook_crypto.dart';
 
 class WidgetBookStore extends G3LocalAddressBookStore {
-  List<G3LocalEntry> entries = [
-    G3LocalEntry(
-        id: '123456789',
-        name: 'Büro',
-        group: 'Steinmeier',
-        passwordProtected: G3LocalPasswordCipher()
-            .protect('Local-Test-Password! ', '123456789')),
-    G3LocalEntry(id: '987654321', name: 'Labor'),
-  ];
-  WidgetBookStore() : super(File('unused-widget-fixture'));
+  List<G3LocalEntry> entries;
+  final List<String> emptyBooks = [];
+  WidgetBookStore({List<G3LocalEntry>? entries})
+      : entries = entries ??
+            [
+              G3LocalEntry(
+                  id: '123456789',
+                  name: 'Büro',
+                  group: 'Steinmeier',
+                  passwordProtected: G3LocalPasswordCipher()
+                      .protect('Local-Test-Password! ', '123456789')),
+              G3LocalEntry(id: '987654321', name: 'Labor'),
+            ],
+        super(File('unused-widget-fixture'));
   @override
   Future<List<G3LocalEntry>> read() async => List.of(entries);
   @override
   Future<List<String>> readBooks() async =>
-      G3LocalAddressBookStore.bookPaths(entries.map((e) => e.book));
+      G3LocalAddressBookStore.bookPaths([...emptyBooks, ...entries.map((e) => e.book)]);
+  @override
+  Future<void> addBook(String path) async {
+    emptyBooks.add(path);
+  }
   @override
   Future<void> put(G3LocalEntry entry,
       {String? previousId,
@@ -150,17 +158,14 @@ void main() {
 
   testWidgets('local book view filters entries and creates empty subbooks',
       (tester) async {
-    await tester.runAsync(() async {
-      await store.addBook('Kunde/Buero');
-      await store.put(G3LocalEntry(
-          id: '123456789', name: 'Buerorechner', book: 'Kunde/Buero'));
-      await store.put(G3LocalEntry(id: '987654321', name: 'Sonstiger PC'));
-      await tester.pumpWidget(MaterialApp(
-          home: Scaffold(
-              body: G3LocalAddressBook(
-                  store: store, onConnect: (_, __, ___) async {}))));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    final widgetStore = WidgetBookStore(entries: [
+      G3LocalEntry(id: '123456789', name: 'Buerorechner', book: 'Kunde/Buero'),
+      G3LocalEntry(id: '987654321', name: 'Sonstiger PC'),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: G3LocalAddressBook(
+                store: widgetStore, onConnect: (_, __, ___) async {}))));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Alle lokalen Einträge'));
     await tester.pumpAndSettle();
@@ -168,17 +173,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Buerorechner'), findsOneWidget);
     expect(find.text('Sonstiger PC'), findsNothing);
-    await tester.runAsync(() => tester.tap(find.text('Unteradressbuch')));
+    await tester.tap(find.text('Unteradressbuch'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Leer');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Anlegen'));
-      await tester.pump(const Duration(milliseconds: 350));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.tap(find.text('Anlegen'));
     await tester.pumpAndSettle();
-    expect(await tester.runAsync(() => store.readBooks()),
-        contains('Kunde/Buero/Leer'));
+    expect(await widgetStore.readBooks(), contains('Kunde/Buero/Leer'));
     expect(find.text('Buerorechner'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
