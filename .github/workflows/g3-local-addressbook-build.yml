@@ -1,10 +1,10 @@
 # Internal1.60.19994: ignore only confirmed exited processes; live/unknown states and native lease remain blocking.
 # Registry authority includes daemon-confirmed GUI writes and seed-only Web enrollment.
 # The TLS lab covers stalled IPv6 handshakes and the Windows outbound-firewall failure mode.
-name: g3 OpsLinX Windows (20161, g3.7.0, TLS)
+name: g3 OpsLinX Windows (20233, g3.7.0, TLS)
 on:
   push:
-    branches: [g3-codesigning-setup, g3-lab-systeminfo-addressbook, g3-next-client-review, g3-webgui-actions-lab, g3-bootstrap-polling-lab, g3-opstalx-windows-lab, g3-opslinx-conference-windows, g3-release-370-stage, g3-release-370-20145-pinned, g3-release-370-20161-tls]
+    branches: [g3-codesigning-setup, g3-lab-systeminfo-addressbook, g3-next-client-review, g3-webgui-actions-lab, g3-bootstrap-polling-lab, g3-opstalx-windows-lab, g3-opslinx-conference-windows, g3-release-370-stage, g3-release-370-20145-pinned, g3-release-370-20161-tls, g3-windows-bundle-talx-release-check]
     paths: [.github/workflows/g3-local-addressbook-build.yml]
   workflow_dispatch:
     inputs:
@@ -77,7 +77,7 @@ jobs:
         shell: pwsh
         run: python g3-build/package-local-addressbook.py prepare
       - name: Compile HA native core and verify Windows account handling
-        if: inputs.reuse_20144_native != true && github.ref_name != 'g3-release-370-20145-pinned' && github.ref_name != 'g3-release-370-20161-tls'
+        if: inputs.reuse_20144_native != true && github.ref_name != 'g3-release-370-20145-pinned' && github.ref_name != 'g3-release-370-20161-tls' && github.ref_name != 'g3-windows-bundle-talx-release-check'
         env:
           OPSLINX_TLS_REGISTRATION: '1'
         shell: pwsh
@@ -89,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./g3-build/reuse-20144-native.ps1
       - name: Reuse the exact tested 20161 TLS native binaries
-        if: github.ref_name == 'g3-release-370-20161-tls'
+        if: github.ref_name == 'g3-release-370-20161-tls' || github.ref_name == 'g3-windows-bundle-talx-release-check'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

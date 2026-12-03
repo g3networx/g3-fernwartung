@@ -4,8 +4,11 @@ $native = 'e5efef83e6618a542d3ea9537f18696aa3b71c22ae64ec5e19f48fa488686b06'
 $allowed = @(
     '.github/workflows/g3-local-addressbook-build.yml',
     'flutter/test/g3_local_addressbook_test.dart',
+    'g3-build/conference-bundle/Build-ConferenceBundle.ps1',
+    'g3-build/local-addressbook-release.json',
     'g3-build/package-local-addressbook.py',
     'g3-build/reuse-20161-native.ps1',
+    'g3-build/sign-opslinx-packages.ps1',
     'g3-build/verify-local-addressbook-msi.py'
 )
 $changed = git diff --name-only $baseline HEAD
@@ -13,7 +16,9 @@ if ($LASTEXITCODE -or !$changed -or ($changed | Where-Object { $_ -cnotin $allow
     throw 'The native source has changed since build 20161 was compiled.'
 }
 $release = Get-Content g3-build/local-addressbook-release.json -Raw | ConvertFrom-Json
-if ($release.version -ne '1.5.3-g3.70.20161') { throw 'The native runtime pin is specific to build 20161.' }
+if ($release.version -cnotin @('1.5.3-g3.70.20161', '1.5.3-g3.70.20233')) {
+    throw 'The verified 20161 native runtime is not approved for this package version.'
+}
 
 $archive = Join-Path $env:RUNNER_TEMP 'native-20161.zip'
 $headers = @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
