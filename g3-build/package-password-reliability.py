@@ -3,19 +3,21 @@ from pathlib import Path
 import hashlib, io, json, os, shutil, subprocess, sys, zipfile
 
 root=Path.cwd();out=root/'outputs';out.mkdir(exist_ok=True)
-archive=Path(os.environ['G3_WALLPAPER_ACCEPTED_ARCHIVE'])
-assert hashlib.sha256(archive.read_bytes()).hexdigest()=='a329b203fa8735110068172981a49bb293ec8e57077dce2a67c2ee5bbcd35df3'
+host_sha='32b98ed09a141e92ac2f2d602401c5e417a1511c7f494824424fe90ff78c03d0'
 head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
 assert head == os.environ['GITHUB_SHA'], 'Packaging checkout differs from the requested commit'
 for base in ('b2dc090a6c072cfda71a70ca92f72a0e8ed46da3', '95cca3f661f635b3cc85c04935fe8d96d8f432ef'):
     subprocess.run(['git', 'merge-base', '--is-ancestor', base, head], check=True)
 if sys.argv[1]=='prepare':
+ archive=Path(os.environ['G3_WALLPAPER_ACCEPTED_ARCHIVE'])
+ assert hashlib.sha256(archive.read_bytes()).hexdigest()=='a329b203fa8735110068172981a49bb293ec8e57077dce2a67c2ee5bbcd35df3'
  with zipfile.ZipFile(archive) as z:
   with zipfile.ZipFile(io.BytesIO(z.read('g3-wallpaper-corrected-native-test-payload.zip'))) as payload:
    host=payload.read('g3Host.exe')
-   assert hashlib.sha256(host).hexdigest()=='32b98ed09a141e92ac2f2d602401c5e417a1511c7f494824424fe90ff78c03d0'
+   assert hashlib.sha256(host).hexdigest()==host_sha
    (out/'g3Host.exe').write_bytes(host)
  sys.exit(0)
+assert hashlib.sha256((out/'g3Host.exe').read_bytes()).hexdigest()==host_sha
 provenance=json.loads((out/'upn-core-provenance.json').read_text(encoding='utf-8-sig'))
 assert provenance['source_commit']==os.environ['GITHUB_SHA'] and provenance['native_rebuilt']
 payload=root/'flutter/build/windows/x64/runner/Release'

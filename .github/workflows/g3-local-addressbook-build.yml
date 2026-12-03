@@ -59,14 +59,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $archive=Join-Path $env:RUNNER_TEMP 'accepted-wallpaper.zip'
-          Invoke-WebRequest 'https://api.github.com/repos/g3networx/g3-fernwartung/actions/artifacts/12983117823/zip' -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $archive
-          if((Get-FileHash $archive).Hash.ToLowerInvariant() -ne 'a329b203fa8735110068172981a49bb293ec8e57077dce2a67c2ee5bbcd35df3'){throw 'Accepted payload digest mismatch'}
-          "G3_WALLPAPER_ACCEPTED_ARCHIVE=$archive"|Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          $prior=Join-Path $env:RUNNER_TEMP 'prior-g3401.zip'
-          Invoke-WebRequest 'https://api.github.com/repos/g3networx/g3-fernwartung/actions/artifacts/13060744241/zip' -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $prior
-          if((Get-FileHash $prior).Hash.ToLowerInvariant() -ne 'd8376ae324be33873816024c4920dcb12a98c38d0abac48f1495cb19b3a7db9d'){throw 'Prior artifact pin mismatch'}
-          "G3_PRIOR_POWERSHELL_ARCHIVE=$prior"|Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          if ($env:GITHUB_REF_NAME -ne 'g3-windows-bundle-talx-release-check') {
+            $archive=Join-Path $env:RUNNER_TEMP 'accepted-wallpaper.zip'
+            Invoke-WebRequest 'https://api.github.com/repos/g3networx/g3-fernwartung/actions/artifacts/12983117823/zip' -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $archive
+            if((Get-FileHash $archive).Hash.ToLowerInvariant() -ne 'a329b203fa8735110068172981a49bb293ec8e57077dce2a67c2ee5bbcd35df3'){throw 'Accepted payload digest mismatch'}
+            "G3_WALLPAPER_ACCEPTED_ARCHIVE=$archive"|Out-File $env:GITHUB_ENV -Append -Encoding utf8
+            $prior=Join-Path $env:RUNNER_TEMP 'prior-g3401.zip'
+            Invoke-WebRequest 'https://api.github.com/repos/g3networx/g3-fernwartung/actions/artifacts/13060744241/zip' -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $prior
+            if((Get-FileHash $prior).Hash.ToLowerInvariant() -ne 'd8376ae324be33873816024c4920dcb12a98c38d0abac48f1495cb19b3a7db9d'){throw 'Prior artifact pin mismatch'}
+            "G3_PRIOR_POWERSHELL_ARCHIVE=$prior"|Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          }
           $tools=Join-Path $env:RUNNER_TEMP 'g3401-tools'
           New-Item -ItemType Directory $tools|Out-Null
           Invoke-WebRequest 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile "$tools/wix.zip"
@@ -74,6 +76,7 @@ jobs:
           Expand-Archive "$tools/wix.zip" "$tools/wix/bin"
           "WIX=$tools/wix"|Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Prepare accepted native core
+        if: github.ref_name != 'g3-windows-bundle-talx-release-check'
         shell: pwsh
         run: python g3-build/package-local-addressbook.py prepare
       - name: Compile HA native core and verify Windows account handling

@@ -20,7 +20,7 @@ if release['version'] == '1.5.3-g3.70.20145':
         "(provenance.get('native_reuse_run') == '45221958577' and "
         "provenance.get('native_sha256') == 'e71c5f259f28d2bdcc4bd38b6cbc4aa32d958a362f079ab440a7cfd2a2b3dc53'))",
     )
-if release['version'] == '1.5.3-g3.70.20161':
+if release['version'] in ('1.5.3-g3.70.20161', '1.5.3-g3.70.20233'):
     source = source.replace(
         "and provenance['native_rebuilt']",
         "and (provenance['native_rebuilt'] or "

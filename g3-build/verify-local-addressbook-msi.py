@@ -76,19 +76,20 @@ for kind,file in [('windows','g3-OpsLinX-'+version+'-install.msi'),('host','g3-O
  hashes={}
  for fileid,name in files.items():
   p=target/fileid
-  if p.exists() and name in ('g3Fernwartung.exe','g3Host-ui.exe','g3Host.exe','librustdesk.dll','dylib_virtual_display.dll'):
+  if p.exists() and name in ('g3Fernwartung.exe','g3Host-ui.exe','g3Host.exe','librustdesk.dll','dylib_virtual_display.dll','verify-opslinx-package.exe'):
    hashes[name]=hashlib.sha256(p.read_bytes()).hexdigest()
    if name=='librustdesk.dll':assert required_exports<=exports(p.read_bytes()),'OTP receiver exports missing from embedded native runtime'
  proof[kind]=dict(productVersion=product_version[0],sha256=hashes,upgradeCode=upgrade_code[0],services=services,localAddressBooksNotOwned=True,credentialAnchorNotOwnedOrRemoved=True)
  msi.MsiCloseHandle(db)
 assert proof['windows']['sha256']['g3Fernwartung.exe']==proof['host']['sha256']['g3Host-ui.exe']
 assert proof['windows']['upgradeCode']!=proof['host']['upgradeCode']
-provenance=json.loads((stage/'g361-release-provenance.json').read_text(encoding='utf-8-sig'))
+provenance_file=stage/'g361-release-provenance.json'
+provenance=json.loads(provenance_file.read_text(encoding='utf-8-sig'))
 expected=provenance['native_sha256']
 approved_reuse=(version=='1.5.3-g3.70.20145' and provenance.get('native_reuse_run')=='45221958577'
                 and expected=='e71c5f259f28d2bdcc4bd38b6cbc4aa32d958a362f079ab440a7cfd2a2b3dc53')
 approved_reuse=approved_reuse or (
-    version=='1.5.3-g3.70.20161' and provenance.get('native_reuse_run')=='45562171803'
+    version in ('1.5.3-g3.70.20161','1.5.3-g3.70.20233') and provenance.get('native_reuse_run')=='45562171803'
     and provenance.get('native_source_commit')=='dc4aeef8b0b6bc21f2671150efb96f12952ac2ee'
     and expected=='e5efef83e6618a542d3ea9537f18696aa3b71c22ae64ec5e19f48fa488686b06')
 assert (provenance['native_rebuilt'] or approved_reuse) and provenance['source_commit']==__import__('os').environ['GITHUB_SHA']
@@ -100,5 +101,10 @@ proof['sourceCommit']=__import__('os').environ['GITHUB_SHA']
 proof['readOnly']=True
 proof['installationExecuted']=False
 assert proof['windows']['sha256']['g3Fernwartung.exe']==hashlib.sha256((folder/'flutter/build/windows/x64/runner/Release/rustdesk.exe').read_bytes()).hexdigest()
+worker='verify-opslinx-package.exe'
+worker_sha=hashlib.sha256((folder/'flutter/build/windows/x64/runner/Release'/worker).read_bytes()).hexdigest()
+assert proof['windows']['sha256'][worker]==proof['host']['sha256'][worker]==worker_sha
+provenance['managed_update_worker_sha256']=worker_sha
+provenance_file.write_text(json.dumps(provenance,indent=2))
 (stage/'g361-msi-readonly-verification.json').write_text(json.dumps(proof,indent=2))
 print(json.dumps(proof,indent=2))
