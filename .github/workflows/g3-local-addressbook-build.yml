@@ -1,10 +1,10 @@
 # Internal1.60.19994: ignore only confirmed exited processes; live/unknown states and native lease remain blocking.
 # Registry authority includes daemon-confirmed GUI writes and seed-only Web enrollment.
 # The TLS lab covers stalled IPv6 handshakes and the Windows outbound-firewall failure mode.
-name: g3 OpsLinX Windows (20161, g3.7.0, TLS)
+name: g3 OpsLinX Windows (20233, g3.7.0, reconnect)
 on:
   push:
-    branches: [g3-codesigning-setup, g3-lab-systeminfo-addressbook, g3-next-client-review, g3-webgui-actions-lab, g3-bootstrap-polling-lab, g3-opstalx-windows-lab, g3-opslinx-conference-windows, g3-release-370-stage, g3-release-370-20145-pinned, g3-release-370-20161-tls]
+    branches: [g3-codesigning-setup, g3-lab-systeminfo-addressbook, g3-next-client-review, g3-webgui-actions-lab, g3-bootstrap-polling-lab, g3-opstalx-windows-lab, g3-opslinx-conference-windows, g3-release-370-stage, g3-release-370-20145-pinned, g3-release-370-20161-tls, g3-release-370-20233-reconnect]
     paths: [.github/workflows/g3-local-addressbook-build.yml]
   workflow_dispatch:
     inputs:

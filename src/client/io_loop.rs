@@ -300,7 +300,8 @@ impl<T: InvokeUiSession> Remote<T> {
                             if let Some(res) = res {
                                 match res {
                                     Err(err) => {
-                                        if !self.retry_after_desktop_transport_close(is_secured, Some(err.kind())) {
+                                        let kind = super::desktop_context_reconnect::transport_error_kind(&err);
+                                        if !self.retry_after_desktop_transport_close(is_secured, Some(kind)) {
                                             self.handler.on_establish_connection_error(err.to_string());
                                         }
                                         break;
@@ -683,7 +684,6 @@ impl<T: InvokeUiSession> Remote<T> {
                 return false;
             }
             let authenticated_desktop = self.is_connected
-                && self.first_frame
                 && matches!(self.peer_info.platform.as_str(), "Windows" | "Linux");
             if self.handler.lc.write().unwrap().desktop_context_reconnect
                 .should_retry(std::time::Instant::now(), authenticated_desktop, error)

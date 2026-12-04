@@ -1,7 +1,18 @@
 use std::{
-    io::ErrorKind,
+    io::{Error, ErrorKind},
     time::{Duration, Instant},
 };
+
+// hbb_common wraps WebSocket protocol errors as io::ErrorKind::Other.
+pub(super) fn transport_error_kind(error: &Error) -> ErrorKind {
+    if error.kind() == ErrorKind::Other
+        && error.to_string()
+            == "WebSocket protocol error: WebSocket protocol error: Connection reset without closing handshake"
+    {
+        return ErrorKind::ConnectionReset;
+    }
+    error.kind()
+}
 
 // Windows may move between the sign-in, RDP and console desktops in several
 // steps, each of which can restart the capture process and close the socket.
@@ -59,6 +70,22 @@ fn is_transport_close(error: Option<ErrorKind>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn websocket_abrupt_close_uses_the_bounded_reconnect_window() {
+        let reset = Error::other(
+            "WebSocket protocol error: WebSocket protocol error: Connection reset without closing handshake",
+        );
+        let bad_handshake = Error::other(
+            "WebSocket protocol error: WebSocket protocol error: Handshake not finished",
+        );
+        let start = Instant::now();
+        let mut retry = DesktopContextReconnect::default();
+        assert!(!retry.should_retry(start, false, Some(transport_error_kind(&reset))));
+        assert!(!retry.should_retry(start, true, Some(transport_error_kind(&bad_handshake))));
+        assert!(retry.should_retry(start, true, Some(transport_error_kind(&reset))));
+        assert!(!retry.should_retry(start + GRACE_PERIOD, true, Some(transport_error_kind(&reset))));
+    }
 
     #[test]
     fn retry_window_is_bounded_even_if_the_peer_keeps_dropping() {
