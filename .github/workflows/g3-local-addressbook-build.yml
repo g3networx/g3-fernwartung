@@ -63,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:GITHUB_REF_NAME -ne 'g3-windows-bundle-talx-release-check') {
+          if ($env:GITHUB_REF_NAME -notin @('g3-windows-bundle-talx-release-check', 'g3-release-370-20234-reconnect')) {
             $archive=Join-Path $env:RUNNER_TEMP 'accepted-wallpaper.zip'
             Invoke-WebRequest 'https://api.github.com/repos/g3networx/g3-fernwartung/actions/artifacts/12983117823/zip' -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $archive
             if((Get-FileHash $archive).Hash.ToLowerInvariant() -ne 'a329b203fa8735110068172981a49bb293ec8e57077dce2a67c2ee5bbcd35df3'){throw 'Accepted payload digest mismatch'}
@@ -80,9 +80,21 @@ jobs:
           Expand-Archive "$tools/wix.zip" "$tools/wix/bin"
           "WIX=$tools/wix"|Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Prepare accepted native core
-        if: github.ref_name != 'g3-windows-bundle-talx-release-check'
+        if: github.ref_name != 'g3-windows-bundle-talx-release-check' && github.ref_name != 'g3-release-370-20234-reconnect'
         shell: pwsh
         run: python g3-build/package-local-addressbook.py prepare
+      - name: Fetch verified Host launcher for the native rebuild
+        if: github.ref_name == 'g3-release-370-20234-reconnect'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'opslinx-retained-20161.zip'
+          $headers = @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
+          Invoke-WebRequest 'https://api.github.com/repos/g3networx/g3-fernwartung/actions/artifacts/15002665006/zip' -Headers $headers -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ine '77755049a7667a98e10bb1209293b3a2949344baa849ed2068153ea0795ec08b') { throw 'Retained artifact digest mismatch' }
+          python -c "import sys, zipfile; from pathlib import Path; out=Path('outputs'); out.mkdir(exist_ok=True); (out/'g3Host.exe').write_bytes(zipfile.ZipFile(sys.argv[1]).read('g3Host.exe'))" $archive
+          if ($LASTEXITCODE -or (Get-FileHash outputs/g3Host.exe).Hash -ine '32b98ed09a141e92ac2f2d602401c5e417a1511c7f494824424fe90ff78c03d0') { throw 'Host launcher digest mismatch' }
       - name: Compile HA native core and verify Windows account handling
         if: inputs.reuse_20144_native != true && github.ref_name != 'g3-release-370-20145-pinned' && github.ref_name != 'g3-release-370-20161-tls' && github.ref_name != 'g3-windows-bundle-talx-release-check'
         env:
