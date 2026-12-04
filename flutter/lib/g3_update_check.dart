@@ -27,21 +27,42 @@ bool g3VersionNewer(String candidate, String current) {
   return false;
 }
 
-Future<String?> g3AvailableUpdate({String current = g3ClientVersion, http.Client? client}) async {
+Future<Map<String, dynamic>> g3FetchUpdateRelease({http.Client? client}) async {
   final own = client == null;
   final transport = client ?? http.Client();
   try {
-    final request = http.Request('GET', Uri.https('linx.g3nx.net', '/client/update-v2.json'))..followRedirects = false;
-    final response = await transport.send(request).timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) return null;
-    final body = await response.stream.bytesToString().timeout(const Duration(seconds: 10));
-    final data = jsonDecode(body);
-    final version = data is Map ? (data['release_version'] ?? data['version']) : null;
-    return version is String && g3VersionNewer(version, current) ? version : null;
-  } catch (_) {
-    return null;
+    final request = http.Request(
+        'GET', Uri.https('linx.g3nx.net', '/client/update-v2.json'))
+      ..followRedirects = false;
+    // Both IP families and the HTTPS handshake may take longer than 15 seconds.
+    final response =
+        await transport.send(request).timeout(const Duration(seconds: 35));
+    if (response.statusCode != 200) {
+      throw http.ClientException('Update feed returned ${response.statusCode}',
+          request.url);
+    }
+    final body = await response.stream
+        .bytesToString()
+        .timeout(const Duration(seconds: 10));
+    final data = jsonDecode(body) as Map<String, dynamic>;
+    final version = data['release_version'] ?? data['version'];
+    if (version is! String || !g3VersionIsValid(version)) {
+      throw const FormatException('Invalid version in the update feed');
+    }
+    return {...data, 'version': version};
   } finally {
     if (own) transport.close();
+  }
+}
+
+Future<String?> g3AvailableUpdate(
+    {String current = g3ClientVersion, http.Client? client}) async {
+  try {
+    final release = await g3FetchUpdateRelease(client: client);
+    final version = release['version'] as String;
+    return g3VersionNewer(version, current) ? version : null;
+  } catch (_) {
+    return null;
   }
 }
 

@@ -1,13 +1,15 @@
 # Internal1.60.19994: ignore only confirmed exited processes; live/unknown states and native lease remain blocking.
 # Registry authority includes daemon-confirmed GUI writes and seed-only Web enrollment.
 # The TLS lab covers stalled IPv6 handshakes and the Windows outbound-firewall failure mode.
-name: g3 OpsLinX Windows (20234, g3.7.0, reconnect)
+name: g3 OpsLinX Windows (20235, g3.7.0, update feed)
 on:
   push:
-    branches: [g3-codesigning-setup, g3-lab-systeminfo-addressbook, g3-next-client-review, g3-webgui-actions-lab, g3-bootstrap-polling-lab, g3-opstalx-windows-lab, g3-opslinx-conference-windows, g3-release-370-stage, g3-release-370-20145-pinned, g3-release-370-20161-tls, g3-windows-bundle-talx-release-check, g3-release-370-20234-reconnect]
+    branches: [g3-codesigning-setup, g3-lab-systeminfo-addressbook, g3-next-client-review, g3-webgui-actions-lab, g3-bootstrap-polling-lab, g3-opstalx-windows-lab, g3-opslinx-conference-windows, g3-release-370-stage, g3-release-370-20145-pinned, g3-release-370-20161-tls, g3-windows-bundle-talx-release-check, g3-release-370-20234-reconnect, g3-windows-update-feed-timeout]
     paths:
       - .github/workflows/g3-local-addressbook-build.yml
       - flutter/test/g3_local_addressbook_test.dart
+      - flutter/lib/g3_update*.dart
+      - flutter/test/g3_update_start_test.dart
       - g3-build/local-addressbook-release.json
       - g3-build/conference-bundle/Build-ConferenceBundle.ps1
   workflow_dispatch:
@@ -63,7 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:GITHUB_REF_NAME -notin @('g3-windows-bundle-talx-release-check', 'g3-release-370-20234-reconnect')) {
+          if ($env:GITHUB_REF_NAME -notin @('g3-windows-bundle-talx-release-check', 'g3-release-370-20234-reconnect', 'g3-windows-update-feed-timeout')) {
             $archive=Join-Path $env:RUNNER_TEMP 'accepted-wallpaper.zip'
             Invoke-WebRequest 'https://api.github.com/repos/g3networx/g3-fernwartung/actions/artifacts/12983117823/zip' -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $archive
             if((Get-FileHash $archive).Hash.ToLowerInvariant() -ne 'a329b203fa8735110068172981a49bb293ec8e57077dce2a67c2ee5bbcd35df3'){throw 'Accepted payload digest mismatch'}
@@ -80,11 +82,11 @@ jobs:
           Expand-Archive "$tools/wix.zip" "$tools/wix/bin"
           "WIX=$tools/wix"|Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Prepare accepted native core
-        if: github.ref_name != 'g3-windows-bundle-talx-release-check' && github.ref_name != 'g3-release-370-20234-reconnect'
+        if: github.ref_name != 'g3-windows-bundle-talx-release-check' && github.ref_name != 'g3-release-370-20234-reconnect' && github.ref_name != 'g3-windows-update-feed-timeout'
         shell: pwsh
         run: python g3-build/package-local-addressbook.py prepare
       - name: Fetch verified Host launcher for the native rebuild
-        if: github.ref_name == 'g3-release-370-20234-reconnect'
+        if: github.ref_name == 'g3-release-370-20234-reconnect' || github.ref_name == 'g3-windows-update-feed-timeout'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

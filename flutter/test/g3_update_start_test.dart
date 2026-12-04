@@ -43,6 +43,18 @@ void main() {
   expect(await g3AvailableUpdate(client:MockClient((_) async => http.Response('offline',503))),isNull);
   expect(await g3AvailableUpdate(client:MockClient((_) async => http.Response('not json',200))),isNull);
  });
+ testWidgets('a valid feed arriving after 24 seconds is accepted', (tester) async {
+  final client = MockClient((_) async {
+   await Future<void>.delayed(const Duration(seconds: 24));
+   return http.Response(
+    '{"version":"1.5.3-g3.70","release_version":"1.5.3-g3.70.20234"}', 200);
+  });
+  addTearDown(client.close);
+  final pending = g3AvailableUpdate(current:'1.5.3-g3.70.20233',client:client);
+  final checked = expectLater(pending, completion('1.5.3-g3.70.20234'));
+  await tester.pump(const Duration(seconds: 24));
+  await checked;
+ });
  test('g3.33 offers only a strictly newer g3 release', () async {
   for (final version in ['1.5.0-g3.32', '1.5.0-g3.33', '1.5.0-g3.34']) {
    expect(await g3AvailableUpdate(current:'1.5.0-g3.33',
