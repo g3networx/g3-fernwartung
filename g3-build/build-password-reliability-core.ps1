@@ -31,6 +31,7 @@ cargo test --locked --release --lib --features $features g3_self_connection::tes
 cargo test --locked --release --lib --features $features g3_device_management::outbound_policy_tests;Check
 if($env:OPSLINX_TLS_REGISTRATION -eq '1'){
     cargo test --locked --release --lib --features $features opslinx_tls_tests;Check
+    cargo test --locked --release -p hbb_common --lib abrupt_websocket_disconnect_reports_connection_reset;Check
 }
 cargo build --locked --release --package dylib_virtual_display
 Check
