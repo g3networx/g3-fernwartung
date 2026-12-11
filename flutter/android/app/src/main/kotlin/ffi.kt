@@ -29,4 +29,6 @@ object FFI {
     external fun talxInboxIdentity(appDir: String, nonce: String, register: Boolean): String
     external fun onClipboardUpdate(clips: ByteBuffer)
     external fun isServiceClipboardEnabled(): Boolean
+    external fun setDocumentLogsEnabled(enabled: Boolean)
+    external fun setInputServiceOpen(open: Boolean)
 }

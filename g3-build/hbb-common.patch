@@ -1,8 +1,8 @@
 diff --git a/src/config.rs b/src/config.rs
-index 6fe1004..6f78e83 100644
+index 3a84920..bbf02dd 100644
 --- a/src/config.rs
 +++ b/src/config.rs
-@@ -69,18 +69,18 @@ lazy_static::lazy_static! {
+@@ -68,18 +68,18 @@ lazy_static::lazy_static! {
      static ref ONLINE: Mutex<HashMap<String, i64>> = Default::default();
      pub static ref PROD_RENDEZVOUS_SERVER: RwLock<String> = RwLock::new("".to_owned());
      pub static ref EXE_RENDEZVOUS_SERVER: RwLock<String> = Default::default();
@@ -25,7 +25,7 @@ index 6fe1004..6f78e83 100644
  }
  
  #[cfg(target_os = "android")]
-@@ -1044,6 +1044,10 @@ impl Config {
+@@ -1205,6 +1205,10 @@ impl Config {
      }
  
      fn get_auto_id() -> Option<String> {
@@ -36,17 +36,17 @@ index 6fe1004..6f78e83 100644
          #[cfg(any(target_os = "android", target_os = "ios"))]
          {
              return Some(
-@@ -2362,7 +2366,7 @@
+@@ -2523,7 +2527,7 @@ impl UserDefaultConfig {
              #[cfg(any(target_os = "android", target_os = "ios"))]
              keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
              #[cfg(not(any(target_os = "android", target_os = "ios")))]
 -            keys::OPTION_VIEW_STYLE => self.get_string(key, "original", vec!["adaptive"]),
 +            keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
-             keys::OPTION_SCROLL_STYLE => {
-                 self.get_string(key, "scrollauto", vec!["scrolledge", "scrollbar"])
+             keys::OPTION_KEYBOARD_MODE => {
+                 self.get_string(key, "map", vec!["legacy", "translate"])
              }
-@@ -3678,3 +3682,23 @@ mod tests {
-         assert_ne!(non_service_root, non_service_user);
+@@ -3882,3 +3886,23 @@ mod tests {
+         );
      }
  }
 +
@@ -69,24 +69,46 @@ index 6fe1004..6f78e83 100644
 +pub fn g3_reset_key_pair_cache() {
 + *KEY_PAIR.lock().unwrap() = None;
 +}
+diff --git a/src/socket_client.rs b/src/socket_client.rs
+index 096a2e5..2b29e47 100644
+--- a/src/socket_client.rs
++++ b/src/socket_client.rs
+@@ -139,6 +139,16 @@ pub async fn connect_tcp<
+     }
+     let target_str = check_ws(&target.to_string());
+     if is_ws_endpoint(&target_str) {
++        if target_str.starts_with("wss://")
++            && url::Url::parse(&target_str)
++                .ok()
++                .and_then(|url| url.host_str().map(websocket::opslinx_tls_host))
++                .unwrap_or(false)
++        {
++            return Ok(Stream::WebSocket(
++                websocket::WsFramedStream::new_verified(&target_str, ms_timeout).await?,
++            ));
++        }
+         return Ok(Stream::WebSocket(
+             websocket::WsFramedStream::new(target_str, None, ms_timeout).await?,
+         ));
 diff --git a/src/tcp.rs b/src/tcp.rs
+index 25ed666..870a899 100644
 --- a/src/tcp.rs
 +++ b/src/tcp.rs
-@@ -21,7 +21,9 @@
+@@ -21,7 +21,9 @@ use tokio::{
  use tokio_socks::IntoTargetAddr;
  use tokio_util::codec::Framed;
-
+ 
 -pub trait TcpStreamTrait: AsyncRead + AsyncWrite + Unpin {}
 +pub trait TcpStreamTrait: AsyncRead + AsyncWrite + Unpin {
 +    fn tcp_peer_addr(&self) -> Option<SocketAddr>;
 +}
  pub struct DynTcpStream(pub Box<dyn TcpStreamTrait + Send + Sync>);
-
+ 
  /// The newest key exchange version this build speaks. Version 0 is the original scheme, and
-@@ -158,6 +160,10 @@
+@@ -167,6 +169,10 @@ impl FramedStream {
          proxy.connect::<T>(target, local_addr).await
      }
-
+ 
 +    pub fn tcp_peer_addr(&self) -> Option<SocketAddr> {
 +        self.0.get_ref().0.as_ref().tcp_peer_addr()
 +    }
@@ -94,10 +116,10 @@ diff --git a/src/tcp.rs b/src/tcp.rs
      pub fn local_addr(&self) -> SocketAddr {
          self.1
      }
-@@ -336,7 +342,13 @@
+@@ -345,7 +351,13 @@ impl AsyncWrite for DynTcpStream {
      }
  }
-
+ 
 -impl<R: AsyncRead + AsyncWrite + Unpin> TcpStreamTrait for R {}
 +impl<R: AsyncRead + AsyncWrite + Unpin + 'static> TcpStreamTrait for R {
 +    fn tcp_peer_addr(&self) -> Option<SocketAddr> {
@@ -106,13 +128,14 @@ diff --git a/src/tcp.rs b/src/tcp.rs
 +            .and_then(|stream| stream.peer_addr().ok())
 +    }
 +}
-
+ 
  impl Encrypt {
      pub fn new(key: Key) -> Self {
 diff --git a/src/websocket.rs b/src/websocket.rs
+index 02f0b12..30afd6f 100644
 --- a/src/websocket.rs
 +++ b/src/websocket.rs
-@@ -317,6 +317,18 @@
+@@ -318,6 +318,18 @@ impl WsFramedStream {
          Ok(ws)
      }
  
@@ -131,7 +154,7 @@ diff --git a/src/websocket.rs b/src/websocket.rs
      #[inline]
      pub fn set_raw(&mut self) {
          self.encrypt = None;
-@@ -467,7 +479,23 @@
+@@ -468,7 +480,23 @@ pub fn is_ws_endpoint(endpoint: &str) -> bool {
   * @param endpoint The endpoint to convert
   * @return The converted WebSocket endpoint
   */
@@ -155,23 +178,3 @@ diff --git a/src/websocket.rs b/src/websocket.rs
      if !use_ws() {
          return endpoint.to_string();
      }
-diff --git a/src/socket_client.rs b/src/socket_client.rs
---- a/src/socket_client.rs
-+++ b/src/socket_client.rs
-@@ -139,6 +139,16 @@
-     }
-     let target_str = check_ws(&target.to_string());
-     if is_ws_endpoint(&target_str) {
-+        if target_str.starts_with("wss://")
-+            && url::Url::parse(&target_str)
-+                .ok()
-+                .and_then(|url| url.host_str().map(websocket::opslinx_tls_host))
-+                .unwrap_or(false)
-+        {
-+            return Ok(Stream::WebSocket(
-+                websocket::WsFramedStream::new_verified(&target_str, ms_timeout).await?,
-+            ));
-+        }
-         return Ok(Stream::WebSocket(
-             websocket::WsFramedStream::new(target_str, None, ms_timeout).await?,
-         ));
