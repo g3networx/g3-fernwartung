@@ -132,7 +132,7 @@ index 25ed666..870a899 100644
  impl Encrypt {
      pub fn new(key: Key) -> Self {
 diff --git a/src/websocket.rs b/src/websocket.rs
-index 02f0b12..30afd6f 100644
+index 02f0b12..0414bc9 100644
 --- a/src/websocket.rs
 +++ b/src/websocket.rs
 @@ -318,6 +318,18 @@ impl WsFramedStream {
@@ -141,7 +141,7 @@ index 02f0b12..30afd6f 100644
  
 +    pub async fn new_verified(url: &str, ms_timeout: u64) -> ResultType<Self> {
 +        if !url.starts_with("wss://") {
-+            bail!("A verified WebSocket requires TLS");
++            anyhow::bail!("A verified WebSocket requires TLS");
 +        }
 +        let proxy = Config::get_socks();
 +        let (stream, addr) = Self::try_connect(
