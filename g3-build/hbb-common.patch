@@ -1,5 +1,5 @@
 diff --git a/src/config.rs b/src/config.rs
-index 9ee5cac..040acaf 100644
+index 3a84920..5c2a659 100644
 --- a/src/config.rs
 +++ b/src/config.rs
 @@ -68,18 +68,18 @@ lazy_static::lazy_static! {
@@ -23,11 +23,11 @@ index 9ee5cac..040acaf 100644
 +    pub static ref HARD_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new({let mut settings=HashMap::from([("disable-account".to_owned(), "Y".to_owned()), ("disable-ab".to_owned(), "Y".to_owned())]); if is_g3_host(){settings.insert("conn-type".to_owned(),"incoming".to_owned());} if is_g3_adhoc(){ settings.insert("conn-type".to_owned(),"incoming".to_owned()); settings.insert("disable-installation".to_owned(),"Y".to_owned());} settings});
 +    pub static ref BUILTIN_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new({let mut settings=HashMap::from([("hide-network-settings".to_owned(), "Y".to_owned()), ("hide-server-settings".to_owned(), "Y".to_owned()), ("hide-proxy-settings".to_owned(), "Y".to_owned()), ("hide-websocket-settings".to_owned(), "Y".to_owned()), ("hide-remote-printer-settings".to_owned(), "Y".to_owned())]); if is_g3_adhoc(){ settings.insert("hide-security-settings".to_owned(),"Y".to_owned()); settings.insert("hide-general-settings".to_owned(),"Y".to_owned());} settings});
  }
-
+ 
  #[cfg(target_os = "android")]
-@@ -1183,6 +1183,10 @@ impl Config {
+@@ -1205,6 +1205,10 @@ impl Config {
      }
-
+ 
      fn get_auto_id() -> Option<String> {
 +        if APP_NAME.read().unwrap().starts_with("g3") {
 +            return Some(rand::thread_rng().gen_range(1_000_000_000..2_000_000_000).to_string());
@@ -36,17 +36,17 @@ index 9ee5cac..040acaf 100644
          #[cfg(any(target_os = "android", target_os = "ios"))]
          {
              return Some(
-@@ -2476,7 +2480,7 @@ impl UserDefaultConfig {
+@@ -2523,7 +2527,7 @@ impl UserDefaultConfig {
              #[cfg(any(target_os = "android", target_os = "ios"))]
              keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
              #[cfg(not(any(target_os = "android", target_os = "ios")))]
 -            keys::OPTION_VIEW_STYLE => self.get_string(key, "original", vec!["adaptive"]),
 +            keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
-             keys::OPTION_SCROLL_STYLE => {
-                 self.get_string(key, "scrollauto", vec!["scrolledge", "scrollbar"])
+             keys::OPTION_KEYBOARD_MODE => {
+                 self.get_string(key, "map", vec!["legacy", "translate"])
              }
-@@ -3777,3 +3781,23 @@ mod tests {
-         assert_ne!(non_service_root, non_service_user);
+@@ -3882,3 +3886,23 @@ mod tests {
+         );
      }
  }
 +
@@ -104,24 +104,24 @@ index 096a2e5..e3ec7b7 100644
      if is_ws_endpoint(&target_str) {
          return Ok(Stream::WebSocket(
 diff --git a/src/tcp.rs b/src/tcp.rs
-index b457bbe..c7b47cc 100644
+index 25ed666..870a899 100644
 --- a/src/tcp.rs
 +++ b/src/tcp.rs
 @@ -21,7 +21,9 @@ use tokio::{
  use tokio_socks::IntoTargetAddr;
  use tokio_util::codec::Framed;
-
+ 
 -pub trait TcpStreamTrait: AsyncRead + AsyncWrite + Unpin {}
 +pub trait TcpStreamTrait: AsyncRead + AsyncWrite + Unpin {
 +    fn tcp_peer_addr(&self) -> Option<SocketAddr>;
 +}
  pub struct DynTcpStream(pub Box<dyn TcpStreamTrait + Send + Sync>);
-
+ 
  /// The newest key exchange version this build speaks. Version 0 is the original scheme, and
-@@ -158,6 +160,10 @@ impl FramedStream {
+@@ -167,6 +169,10 @@ impl FramedStream {
          proxy.connect::<T>(target, local_addr).await
      }
-
+ 
 +    pub fn tcp_peer_addr(&self) -> Option<SocketAddr> {
 +        self.0.get_ref().0.as_ref().tcp_peer_addr()
 +    }
@@ -129,10 +129,10 @@ index b457bbe..c7b47cc 100644
      pub fn local_addr(&self) -> SocketAddr {
          self.1
      }
-@@ -336,7 +342,13 @@ impl AsyncWrite for DynTcpStream {
+@@ -345,7 +351,13 @@ impl AsyncWrite for DynTcpStream {
      }
  }
-
+ 
 -impl<R: AsyncRead + AsyncWrite + Unpin> TcpStreamTrait for R {}
 +impl<R: AsyncRead + AsyncWrite + Unpin + 'static> TcpStreamTrait for R {
 +    fn tcp_peer_addr(&self) -> Option<SocketAddr> {
@@ -141,26 +141,17 @@ index b457bbe..c7b47cc 100644
 +            .and_then(|stream| stream.peer_addr().ok())
 +    }
 +}
-
+ 
  impl Encrypt {
      pub fn new(key: Key) -> Self {
 diff --git a/src/websocket.rs b/src/websocket.rs
-index 3a98a84..ec2db40 100644
+index 02f0b12..bac5a1b 100644
 --- a/src/websocket.rs
 +++ b/src/websocket.rs
-@@ -292,7 +292,7 @@ impl WsFramedStream {
-                             )
-                         }
-                     }
--                    bail!("WebSocket error: {}", e)
-+                    Err(e.into())
-                 }
-             },
-         }
-@@ -317,6 +317,53 @@ impl WsFramedStream {
+@@ -318,6 +318,53 @@ impl WsFramedStream {
          Ok(ws)
      }
-
+ 
 +    /// Open an OpsLinX WSS transport with certificate verification even when the
 +    /// legacy WebSocket setting allows a certificate exception.
 +    pub async fn new_verified(url: &str, ms_timeout: u64) -> ResultType<Self> {
@@ -169,7 +160,7 @@ index 3a98a84..ec2db40 100644
 +            Error::new(ErrorKind::InvalidInput, "Missing OpsLinX TLS hostname")
 +        })?;
 +        if endpoint.scheme() != "wss" || !opslinx_tls_host(host) {
-+            bail!("Unexpected OpsLinX TLS endpoint");
++            anyhow::bail!("Unexpected OpsLinX TLS endpoint");
 +        }
 +        let deadline = Duration::from_millis(ms_timeout);
 +        let proxy = Config::get_socks();
@@ -211,10 +202,10 @@ index 3a98a84..ec2db40 100644
      #[inline]
      pub fn set_raw(&mut self) {
          self.encrypt = None;
-@@ -452,6 +499,46 @@ impl WsFramedStream {
+@@ -453,6 +500,46 @@ impl WsFramedStream {
      }
  }
-
+ 
 +async fn finish_opslinx_tls(
 +    first: ResultType<(WsStream, SocketAddr)>,
 +    other: impl std::future::Future<Output = ResultType<(WsStream, SocketAddr)>>,
