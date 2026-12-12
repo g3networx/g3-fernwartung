@@ -1,6 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_hbb/g3_update_check.dart';
 void main() {
+  test('g3.7 shows its release date in the update notice', () {
+    expect(g3VersionLabel('1.5.3-g3.70.20297'), 'g3.7.0 Build 121226');
+    expect(g3VersionLabel('1.5.3-g3.70.20297', useBuildNumber: true), 'g3.7.0 Build 20297');
+  });
+
  test('g3.6.2 advances the installed FullClient', () {
   expect(g3ClientVersion, '1.5.0-g3.62.20050');
   expect(g3DisplayVersion, 'g3.6.2 Build 111126');

@@ -4,9 +4,9 @@ import 'package:http/http.dart' as http;
 const g3ClientVersion = String.fromEnvironment('G3_CLIENT_VERSION', defaultValue: '1.5.0-g3.62.20050');
 const g3DisplayVersion = String.fromEnvironment('G3_CLIENT_DISPLAY_VERSION', defaultValue: 'g3.6.2 Build 111126');
 String g3VersionLabel(String version, {bool useBuildNumber = false}) {
-  final m = RegExp(r'^1\.5\.(?:0|3)-g3\.(60|61|62)\.(\d+)$').firstMatch(version);
+  final m = RegExp(r'^1\.5\.(?:0|3)-g3\.(60|61|62|70)\.(\d+)$').firstMatch(version);
   if (m == null) return version;
-  const releases = {'60': 'g3.6', '61': 'g3.6.1', '62': 'g3.6.2'};
+  const releases = {'60': 'g3.6', '61': 'g3.6.1', '62': 'g3.6.2', '70': 'g3.7.0'};
   final release = releases[m[1]];
   final build = m[2]!;
   if (useBuildNumber) return '$release Build $build';
