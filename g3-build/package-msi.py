@@ -18,6 +18,7 @@ payload=ROOT/'flutter/build/windows/x64/runner/Release'
 build_date=re.search(r'pub const BUILD_DATE: &str = "([^"]+)";', (ROOT/'src/version.rs').read_text(encoding='utf-8')).group(1)
 results={}
 (payload/'g3-update-session.lock').touch(exist_ok=True)
+native_gate_hash=hashlib.sha256((payload/'librustdesk.dll').read_bytes()).hexdigest()
 for kind,app,title in [('windows','g3Fernwartung','g3 OpsLinX'),('host','g3Host','g3 OpsLinX Host')]:
     if options.kind and kind!=options.kind:continue
     folder=ROOT/'g3-build/msi'/kind;folder.mkdir(parents=True,exist_ok=True)
@@ -88,6 +89,9 @@ for kind,app,title in [('windows','g3Fernwartung','g3 OpsLinX'),('host','g3Host'
     else:
         tag(key,'RegistryValue',Name='FullUiSha256',Type='string',Value=hashlib.sha256(exe.read_bytes()).hexdigest())
     tag(key,'RegistryValue',Name='SharedDeviceIdentityProtocol',Type='integer',Value='1')
+    # Protocol 1 shares byte 0 for each session, with an exclusive installer lease.
+    tag(key,'RegistryValue',Name='UpdateSessionGateProtocol',Type='integer',Value='1')
+    tag(key,'RegistryValue',Name='UpdateSessionGateNativeSha256',Type='string',Value=native_gate_hash)
     tag(registry,'RemoveRegistryKey',Root='HKLM',Key='Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+app,Action='removeOnInstall')
     protocol=tag(registry,'RegistryKey',Root='HKLM',Key='Software\\Classes\\'+app.lower())
     tag(protocol,'RegistryValue',Type='string',Value='URL:'+title)

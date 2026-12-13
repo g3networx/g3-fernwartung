@@ -52,7 +52,18 @@ internal sealed class UpdateSessionGate:IDisposable {
  readonly FileStream file;
  [StructLayout(LayoutKind.Sequential)]struct Overlapped {public UIntPtr Internal,InternalHigh;public uint Offset,OffsetHigh;public IntPtr Event;}
  [DllImport("kernel32.dll",SetLastError=true)]static extern bool LockFileEx(SafeFileHandle handle,uint flags,uint reserved,uint low,uint high,ref Overlapped overlapped);
- public UpdateSessionGate(string path,bool exclusive=true){file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);var overlap=new Overlapped();if(!LockFileEx(file.SafeFileHandle,exclusive?3U:1U,0,1,0,ref overlap)){int error=Marshal.GetLastWin32Error();file.Dispose();if(error==33)throw new UpdateBusyException();throw new System.ComponentModel.Win32Exception(error);}}
+ public UpdateSessionGate(string path,bool exclusive=true){
+  if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
+   throw new UpdateBusyException(UpdateBusyException.Unrecognized);
+  file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
+  var overlap=new Overlapped();
+  if(!LockFileEx(file.SafeFileHandle,exclusive?3U:1U,0,1,0,ref overlap)){
+   int error=Marshal.GetLastWin32Error();
+   file.Dispose();
+   if(error==33)throw new UpdateBusyException();
+   throw new System.ComponentModel.Win32Exception(error);
+  }
+ }
  internal static void CheckSessionConflict(string path){
   // A shared lease is compatible with sessions but cannot coexist with an installer.
   using(var probe=new UpdateSessionGate(path,false)){}
@@ -115,6 +126,28 @@ internal sealed class SetupForm:Form {
  }}
 
  static string Digest(string f){using(var h=SHA256.Create())using(var s=File.OpenRead(f))return BitConverter.ToString(h.ComputeHash(s)).Replace("-","").ToLowerInvariant();}
+
+ static bool SupportsSessionGate(string app,string directory){
+  string native=Path.Combine(directory,"librustdesk.dll");
+  if(!File.Exists(native)||(File.GetAttributes(directory)&FileAttributes.ReparsePoint)!=0||
+     (File.GetAttributes(native)&FileAttributes.ReparsePoint)!=0)return false;
+  using(var key=Registry.LocalMachine.OpenSubKey(@"Software\"+app+@"\InstallState\"+app)){
+   object protocol=key==null?null:key.GetValue("UpdateSessionGateProtocol");
+   object registeredHash=key==null?null:key.GetValue("UpdateSessionGateNativeSha256");
+   string registeredDirectory=key==null?null:key.GetValue("InstallLocation") as string;
+   bool installedByMsi=key!=null&&Object.Equals(key.GetValue("WindowsInstaller"),1);
+   return MatchesSessionGate(protocol,registeredHash,registeredDirectory,installedByMsi,directory,Digest(native));
+  }
+ }
+
+ static bool MatchesSessionGate(object protocol,object registeredHash,string registeredDirectory,
+                                bool installedByMsi,string directory,string nativeHash){
+  // Only installations predating the MSI registration use the migration list.
+  if(protocol==null&&registeredHash==null)return Array.IndexOf(GateDllHashes.Split(';'),nativeHash)>=0;
+  return Object.Equals(protocol,1)&&installedByMsi&&!String.IsNullOrEmpty(registeredDirectory)&&
+      String.Equals(registeredDirectory.TrimEnd(Path.DirectorySeparatorChar),directory,StringComparison.OrdinalIgnoreCase)&&
+      String.Equals(registeredHash as string,nativeHash,StringComparison.OrdinalIgnoreCase);
+ }
 
  static bool VerifiedInstallation(bool checkService=true){try{
   string folder=Path.GetDirectoryName(InstalledExe)+Path.DirectorySeparatorChar;int count=0;
@@ -207,13 +240,18 @@ internal sealed class SetupForm:Form {
     if(key==null||Convert.ToInt32(key.GetValue("WindowsInstaller",0))!=1)return;
     if(app=="g3Host"&&Convert.ToInt32(key.GetValue("SharedDeviceIdentityProtocol",0))!=1)return;
     exe=Path.Combine(Convert.ToString(key.GetValue("InstallLocation")),app+".exe");
-    string root=Path.GetDirectoryName(exe),native=Path.Combine(root,"librustdesk.dll");
-    if((File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0||!File.Exists(native)||Array.IndexOf(GateDllHashes.Split(';'),Digest(native))<0)throw new UpdateBusyException(UpdateBusyException.Unrecognized);
+    string root=Path.GetDirectoryName(exe);
+    if(!SupportsSessionGate(app,root))throw new UpdateBusyException(UpdateBusyException.Unrecognized);
     GatePath=Path.Combine(root,"g3-update-session.lock");
    }
   }
   public string GatePath {get;private set;}
-  public void Acquire(){if(GatePath!=null&&gate==null)gate=new UpdateSessionGate(GatePath);}
+  public void Acquire(){
+   if(GatePath==null||gate!=null)return;
+   gate=new UpdateSessionGate(GatePath);
+   if(!SupportsSessionGate(app,Path.GetDirectoryName(exe)))
+    throw new UpdateBusyException(UpdateBusyException.Unrecognized);
+  }
   public void ValidateService(){if(GatePath!=null)ValidateServicePath(app,exe,true);}
   public void Suspend(bool disconnect=false){
    if(GatePath==null)return;
@@ -338,9 +376,9 @@ internal sealed class SetupForm:Form {
 
   var msi=Path.Combine(root,PackageName(source));string staged=Path.Combine(root,"candidate-"+Guid.NewGuid().ToString("N")+".msi");File.Copy(source,staged,false);if(Digest(staged)!=Hash){File.Delete(staged);return 13;}if(File.Exists(msi))File.Replace(staged,msi,null);else File.Move(staged,msi);
 
-  string gatePath=Path.Combine(Path.GetDirectoryName(InstalledExe),"g3-update-session.lock");
-  string native=Path.Combine(Path.GetDirectoryName(InstalledExe),"librustdesk.dll");
-  bool compatible=File.Exists(native)&&Array.IndexOf(GateDllHashes.Split(';'),Digest(native))>=0;
+  string installDirectory=Path.GetDirectoryName(InstalledExe);
+  string gatePath=Path.Combine(installDirectory,"g3-update-session.lock");
+  bool compatible=SupportsSessionGate(AppName,installDirectory);
   bool hasGate=File.Exists(gatePath);
   if((!hasGate||!compatible)&&OwnProcessesRemain())throw new UpdateBusyException(UpdateBusyException.Unrecognized);
   if(!hasGate){
@@ -355,8 +393,8 @@ internal sealed class SetupForm:Form {
   string blockedPath=null;
   try{
    AcquireGates(gatePath,ref gate,companion,out blockedPath);
-  }catch(UpdateBusyException){
-   if(!interactive||!compatible)throw;
+  }catch(UpdateBusyException ex){
+   if(ex.Reason!=UpdateBusyException.Gate||!interactive||!compatible||blockedPath==null)throw;
    if(gate!=null){gate.Dispose();gate=null;}
    UpdateSessionGate.CheckSessionConflict(blockedPath);
    if(MessageBox.Show("Laufende Fernwartungssitzungen für das Update trennen?",ProductTitle,
@@ -366,7 +404,9 @@ internal sealed class SetupForm:Form {
    companion.ValidateService();
    // If the sessions ended during confirmation, the regular shutdown can take over.
    try{AcquireGates(gatePath,ref gate,companion,out blockedPath);}
-   catch(UpdateBusyException){
+   catch(UpdateBusyException ex2){
+    if(ex2.Reason!=UpdateBusyException.Gate)throw;
+    if(!SupportsSessionGate(AppName,installDirectory))throw new UpdateBusyException(UpdateBusyException.Unrecognized);
     UpdateSessionGate.CheckSessionConflict(blockedPath);
     companion.Suspend(true);
     StopService(AppName,ref stoppedByUs);
@@ -374,6 +414,8 @@ internal sealed class SetupForm:Form {
     AcquireGates(gatePath,ref gate,companion,out blockedPath);
    }
   }
+  if(compatible&&!SupportsSessionGate(AppName,installDirectory))throw new UpdateBusyException(UpdateBusyException.Unrecognized);
+  if(!compatible&&OwnProcessesRemain())throw new UpdateBusyException(UpdateBusyException.Unrecognized);
   companion.Suspend();companion.InitializeNewHostProfile();
   // Native GUI/tray processes exit voluntarily only while this exclusive
   // lease is held. Incoming/outgoing session acquisition is now blocked.
@@ -387,7 +429,6 @@ internal sealed class SetupForm:Form {
 
  static int UninstallWorker() {
   var installDirectory = Path.GetDirectoryName(InstalledExe);
-  var native = Path.Combine(installDirectory, "librustdesk.dll");
   var gatePath = Path.Combine(installDirectory, "g3-update-session.lock");
   var statePath = @"HKEY_LOCAL_MACHINE\SOFTWARE\" + AppName + @"\InstallState\" + AppName;
   var registeredCode = Registry.GetValue(statePath, "MsiProductCode", null) as string;
@@ -397,13 +438,13 @@ internal sealed class SetupForm:Form {
       || !String.Equals(registeredCode, ProductCode, StringComparison.OrdinalIgnoreCase)
       || String.IsNullOrEmpty(registeredDirectory)
       || !String.Equals(registeredDirectory.TrimEnd(Path.DirectorySeparatorChar), installDirectory, StringComparison.OrdinalIgnoreCase)
-      || !File.Exists(InstalledExe) || !File.Exists(native) || !File.Exists(gatePath)
-      || Array.IndexOf(GateDllHashes.Split(';'), Digest(native)) < 0)
+      || !File.Exists(InstalledExe) || !File.Exists(gatePath)
+      || !SupportsSessionGate(AppName,installDirectory))
    return 1618;
 
   using (var gate = new UpdateSessionGate(gatePath)) {
    if (!String.Equals(Registry.GetValue(statePath, "MsiProductCode", null) as string, registeredCode, StringComparison.OrdinalIgnoreCase)
-       || !File.Exists(native) || Array.IndexOf(GateDllHashes.Split(';'), Digest(native)) < 0)
+       || !SupportsSessionGate(AppName,installDirectory))
     return 1618;
    using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + AppName)) {
     var image = key == null ? "" : key.GetValue("ImagePath", "") as string;

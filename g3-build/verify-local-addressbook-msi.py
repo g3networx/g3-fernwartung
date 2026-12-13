@@ -79,7 +79,15 @@ for kind,file in [('windows','g3-OpsLinX-'+version+'-install.msi'),('host','g3-O
   if p.exists() and name in ('g3Fernwartung.exe','g3Host-ui.exe','g3Host.exe','librustdesk.dll','dylib_virtual_display.dll','verify-opslinx-package.exe'):
    hashes[name]=hashlib.sha256(p.read_bytes()).hexdigest()
    if name=='librustdesk.dll':assert required_exports<=exports(p.read_bytes()),'OTP receiver exports missing from embedded native runtime'
- proof[kind]=dict(productVersion=product_version[0],sha256=hashes,upgradeCode=upgrade_code[0],services=services,localAddressBooksNotOwned=True,credentialAnchorNotOwnedOrRemoved=True)
+ gate_key='Software\\'+expected_app+'\\InstallState\\'+expected_app
+ gate_rows=[tuple(string(r,i) for i in range(1,5))
+            for r in rows("SELECT \x60Root\x60,\x60Key\x60,\x60Name\x60,\x60Value\x60 FROM \x60Registry\x60 WHERE "
+                          "\x60Name\x60='UpdateSessionGateProtocol' OR \x60Name\x60='UpdateSessionGateNativeSha256'")]
+ assert set(gate_rows)=={
+     ('2',gate_key,'UpdateSessionGateProtocol','#1'),
+     ('2',gate_key,'UpdateSessionGateNativeSha256',hashes['librustdesk.dll']),
+ }, 'MSI session-gate registration does not match the embedded DLL'
+ proof[kind]=dict(productVersion=product_version[0],sha256=hashes,upgradeCode=upgrade_code[0],services=services,localAddressBooksNotOwned=True,credentialAnchorNotOwnedOrRemoved=True,sessionGateProtocol=1)
  msi.MsiCloseHandle(db)
 assert proof['windows']['sha256']['g3Fernwartung.exe']==proof['host']['sha256']['g3Host-ui.exe']
 assert proof['windows']['upgradeCode']!=proof['host']['upgradeCode']

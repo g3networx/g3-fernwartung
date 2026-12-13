@@ -38,9 +38,27 @@ verification=source[source.index(' static string Digest'):source.index(' static 
 (folder/'payload.tsv').write_text('g3-update-session.lock\t'+hashlib.sha256(b'').hexdigest()+'\npayload.txt\t'+hashlib.sha256(b'verified payload').hexdigest(),encoding='utf-8')
 (folder/'verify.cs').write_text('''using System;using System.IO;using System.Runtime.InteropServices;using Microsoft.Win32.SafeHandles;using System.Security.Cryptography;using System.Reflection;using System.ServiceProcess;using Microsoft.Win32;
 '''+classes+'''class TestPayload {
- static string InstalledExe,AppName="unused-fixture-service";static Action<int> verifiedFileProgress;
+static string InstalledExe,AppName="unused-fixture-service";static Action<int> verifiedFileProgress;
+const string GateDllHashes="legacy";
 '''+verification+'''
- static int Main(string[] args){InstalledExe=Path.Combine(Path.GetFullPath(args[0]),"fixture.exe");using(var gate=new UpdateSessionGate(Path.Combine(args[0],"g3-update-session.lock"))){if(!VerifiedInstallation(false))return 1;File.WriteAllText(Path.Combine(args[0],"payload.txt"),"tampered");return VerifiedInstallation(false)?2:0;}}
+ static int Main(string[] args){
+  string directory=Path.GetFullPath(args[0]);
+  string newHash=new String('a',64);
+  if(!MatchesSessionGate(1,newHash,directory,true,directory,newHash))return 3;
+  if(MatchesSessionGate(1,newHash,directory,true,directory,new String('b',64)))return 4;
+  if(MatchesSessionGate(2,"legacy",directory,true,directory,"legacy"))return 5;
+  if(MatchesSessionGate(1,newHash,directory,false,directory,newHash))return 6;
+  if(MatchesSessionGate(1,newHash,directory,true,directory+"-other",newHash))return 7;
+  if(MatchesSessionGate(null,newHash,directory,true,directory,newHash))return 8;
+  if(!MatchesSessionGate(null,null,null,false,directory,"legacy"))return 9;
+  if(MatchesSessionGate(null,null,null,false,directory,newHash))return 10;
+  InstalledExe=Path.Combine(directory,"fixture.exe");
+  using(var gate=new UpdateSessionGate(Path.Combine(directory,"g3-update-session.lock"))){
+   if(!VerifiedInstallation(false))return 1;
+   File.WriteAllText(Path.Combine(directory,"payload.txt"),"tampered");
+   return VerifiedInstallation(false)?2:0;
+  }
+ }
 }
 ''',encoding='utf-8')
 subprocess.run([str(Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),'/nologo','/target:exe','/reference:System.ServiceProcess.dll','/resource:'+str(folder/'payload.tsv')+',g3.payload','/out:'+str(folder/'verify.exe'),str(folder/'verify.cs')],check=True)
@@ -65,6 +83,7 @@ try:
  assert subprocess.run([str(folder/'session.exe'),'session'],capture_output=True).returncode==1618
  stop(gate);subprocess.run([str(folder/'verify.exe'),str(folder)],check=True);a=launch('session.exe','session');stop(a)
  results.append({'case':'exclusive_installation_blocks_sessions_and_verifies_payload_while_locked','passed':True})
+ results.append({'case':'registered_protocol_accepts_new_binary_and_rejects_mismatches_with_legacy_fallback','passed':True})
  results.append({'case':'interactive_probe_distinguishes_active_sessions_from_an_exclusive_installer','passed':True})
  idle=launch('session.exe','idle');active=launch('session.exe','session')
  assert probe()==1618;time.sleep(.6);assert idle.poll() is None and active.poll() is None
