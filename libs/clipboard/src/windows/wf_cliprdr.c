@@ -3395,50 +3395,38 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 		SIZE_T dropFilesSize;
 		SIZE_T remaining;
 		WCHAR *wFileName;
-		HRESULT result;
 		BOOL fileListValid = FALSE;
-		LPDATAOBJECT dataObj;
-		FORMATETC format_etc;
-		STGMEDIUM stg_medium;
-		DROPFILES *dropFiles;
+		DROPFILES *dropFiles = NULL;
 		FILEGROUPDESCRIPTORW *groupDsc;
-		clipboard->file_list_seq = GetClipboardSequenceNumber();
+		HGLOBAL handle;
 		clipboard->file_list_id = 0;
-		result = OleGetClipboard(&dataObj);
-
-		if (FAILED(result))
+		/* The network worker may have no OLE apartment. Copy the native file
+		 * list while locked, then release Windows before parsing or doing IO. */
+		if (!try_open_clipboard(NULL))
 		{
-			rc = ERROR_INTERNAL_ERROR;
+			rc = ERROR_BUSY;
 			goto exit;
 		}
-
-		ZeroMemory(&format_etc, sizeof(FORMATETC));
-		ZeroMemory(&stg_medium, sizeof(STGMEDIUM));
-		/* get DROPFILES struct from OLE */
-		format_etc.cfFormat = CF_HDROP;
-		format_etc.tymed = TYMED_HGLOBAL;
-		format_etc.dwAspect = 1;
-		format_etc.lindex = -1;
-		result = IDataObject_GetData(dataObj, &format_etc, &stg_medium);
-
-		if (FAILED(result))
+		clipboard->file_list_seq = GetClipboardSequenceNumber();
+		handle = GetClipboardData(CF_HDROP);
+		dropFilesSize = handle ? GlobalSize(handle) : 0;
+		if (dropFilesSize >= sizeof(DROPFILES) && dropFilesSize <= 16u * 1024u * 1024u)
 		{
-			IDataObject_Release(dataObj);
-			rc = ERROR_INTERNAL_ERROR;
-			goto exit;
+			const void *src = GlobalLock(handle);
+			if (src)
+			{
+				dropFiles = (DROPFILES *)malloc(dropFilesSize);
+				if (dropFiles)
+					memcpy(dropFiles, src, dropFilesSize);
+				GlobalUnlock(handle);
+			}
 		}
-
-		dropFiles = (DROPFILES *)GlobalLock(stg_medium.hGlobal);
-
+		CloseClipboard();
 		if (!dropFiles)
 		{
-			clear_file_array(clipboard);
-			ReleaseStgMedium(&stg_medium);
-			IDataObject_Release(dataObj);
-			rc = ERROR_INTERNAL_ERROR;
+			rc = ERROR_INVALID_DATA;
 			goto exit;
 		}
-
 		clear_file_array(clipboard);
 		/* HGLOBAL layout:
 		 * [DROPFILES header][optional padding][double-NUL-terminated file list]
@@ -3447,7 +3435,6 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 		 * https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ns-shlobj_core-dropfiles
 		 * Keep remaining in bytes, parse within the HGLOBAL bounds, and accept only
 		 * after the empty terminator is found. */
-		dropFilesSize = GlobalSize(stg_medium.hGlobal);
 		if (dropFilesSize >= sizeof(DROPFILES) &&
 			dropFiles->pFiles >= sizeof(DROPFILES) &&
 			(SIZE_T)dropFiles->pFiles < dropFilesSize)
@@ -3507,19 +3494,16 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 			}
 		}
 
-		GlobalUnlock(stg_medium.hGlobal);
-		ReleaseStgMedium(&stg_medium);
+		free(dropFiles);
 		if (!fileListValid)
 		{
 			clear_file_array(clipboard);
-			IDataObject_Release(dataObj);
 			rc = ERROR_INTERNAL_ERROR;
 			goto exit;
 		}
 		if (clipboard->nFiles == 0 ||
 			clipboard->nFiles > WF_CLIPRDR_MAX_STREAMS)
 		{
-			IDataObject_Release(dataObj);
 			rc = ERROR_INTERNAL_ERROR;
 			goto exit;
 		}
@@ -3551,7 +3535,6 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 			rc = CHANNEL_RC_NO_MEMORY;
 		}
 
-		IDataObject_Release(dataObj);
 	}
 	else
 	{
