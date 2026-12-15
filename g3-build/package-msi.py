@@ -58,6 +58,12 @@ for kind,app,title in [('windows','g3Fernwartung','g3 OpsLinX'),('host','g3Host'
         if file.name == 'g3-update-session.lock':comp.set('Permanent','yes');comp.set('NeverOverwrite','yes')
         tag(comp,'File',Id='F'+cid[1:],Source=str(file),KeyPath='yes')
         tag(feature,'ComponentRef',Id=cid)
+    calendar_dir = directory(Path('Outlook-Kalender'))
+    for file_id, name in (('OutlookCalendarManifest', 'OpsTalX-Outlook.xml'),
+                          ('OutlookCalendarGuide', 'Outlook-einrichten.html')):
+        comp = tag(calendar_dir, 'Component', Id=file_id+'Component', Guid=guid(kind+'/outlook/'+name), Win64='yes')
+        tag(comp, 'File', Id=file_id, Source=str(ROOT/'g3-build/outlook-calendar'/name), Name=name, KeyPath='yes')
+        tag(feature, 'ComponentRef', Id=file_id+'Component')
     main=tag(install,'Component',Id='MainExe',Guid=guid(kind+'/main'),Win64='yes')
     mainfile=tag(main,'File',Id='MainExeFile',Source=str(exe),Name=app+'.exe',KeyPath='yes')
     # A taskbar pin can outlive this MSI product code. Use the installed EXE
@@ -65,6 +71,8 @@ for kind,app,title in [('windows','g3Fernwartung','g3 OpsLinX'),('host','g3Host'
     start_menu=tag(menu,'Component',Id='StartMenuEntry',Guid=guid(kind+'/start-menu'),Win64='yes')
     shortcut=tag(start_menu,'Shortcut',Id='StartMenuShortcut',Name=title,Target='[INSTALLDIR]'+app+'.exe',WorkingDirectory='INSTALLDIR')
     tag(shortcut,'ShortcutProperty',Key='System.AppUserModel.ID',Value='g3NetworX.OpsLinX.'+app)
+    tag(start_menu, 'Shortcut', Id='OutlookCalendarShortcut', Name='OpsTalX in Outlook einrichten',
+        Target='[' + calendar_dir.get('Id') + ']Outlook-einrichten.html', WorkingDirectory=calendar_dir.get('Id'))
     tag(start_menu,'RemoveFolder',Id='MenuFolderRemove',On='uninstall')
     tag(start_menu,'RegistryValue',Root='HKCU',Key='Software\\g3NetworX\\'+app,Name='StartMenuEntry',Type='integer',Value=1,KeyPath='yes')
     tag(feature,'ComponentRef',Id='StartMenuEntry')

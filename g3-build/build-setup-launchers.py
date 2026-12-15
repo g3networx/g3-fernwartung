@@ -31,6 +31,9 @@ for kind,name in [('windows','g3-OpsLinX-'+version+'-install'),('host','g3-OpsLi
   rel=file.relative_to(payload).as_posix()
   if rel=='rustdesk.exe':rel='g3Host-ui.exe' if kind=='host' else 'g3Fernwartung.exe'
   entries.append(rel+'\t'+hashlib.sha256(file.read_bytes()).hexdigest())
+ for name in ('OpsTalX-Outlook.xml', 'Outlook-einrichten.html'):
+  file = root/'g3-build/outlook-calendar'/name
+  entries.append('Outlook-Kalender/'+name+'\t'+hashlib.sha256(file.read_bytes()).hexdigest())
  if kind=='host':entries.append('g3Host.exe\t'+hashlib.sha256(exe_source.read_bytes()).hexdigest())
  expected=root/'g3-build/msi'/kind/'expected-payload.tsv';expected.write_text('\n'.join(entries),encoding='utf-8')
  signing=root/'g3-build/codesigning'

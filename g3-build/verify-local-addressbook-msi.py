@@ -53,7 +53,10 @@ for kind,file in [('windows','g3-OpsLinX-'+version+'-install.msi'),('host','g3-O
  shortcut_ids=[(string(r,1),string(r,2)) for r in rows('SELECT `PropertyKey`,`PropVariantValue` FROM `MsiShortcutProperty`')]
  assert shortcut_ids==[('System.AppUserModel.ID','g3NetworX.OpsLinX.'+expected_app)],'Shortcut taskbar identity differs from runtime'
  shortcut_targets=[(string(r,1),string(r,2)) for r in rows('SELECT `Target`,`Icon_` FROM `Shortcut`')]
- assert shortcut_targets==[('[INSTALLDIR]'+expected_app+'.exe','')],'Shortcut must launch and take its icon from the installed executable'
+ assert set(shortcut_targets)=={('[INSTALLDIR]'+expected_app+'.exe',''),('[D'+hashlib.sha256((kind+'/Outlook-Kalender').encode()).hexdigest()[:24]+']Outlook-einrichten.html','')}, 'Client and Outlook setup shortcuts must point to the installed files'
+ assert len(shortcut_targets)==2
+ installed_files={string(row,1).split('|')[-1] for row in rows('SELECT `FileName` FROM `File`')}
+ assert {'OpsTalX-Outlook.xml', 'Outlook-einrichten.html'} <= installed_files
  assert [string(r,1) for r in rows('SELECT `Name` FROM `Icon`')]==['G3AppIcon.exe'],'Embedded Programs and Features icon missing'
  services=[(string(r,1),string(r,2),string(r,3)) for r in rows('SELECT `Name`,`Arguments`,`StartType` FROM `ServiceInstall`')]
  assert services==[(expected_app,'--service','2')],'MSI variant or service configuration differs'
@@ -76,9 +79,12 @@ for kind,file in [('windows','g3-OpsLinX-'+version+'-install.msi'),('host','g3-O
  hashes={}
  for fileid,name in files.items():
   p=target/fileid
-  if p.exists() and name in ('g3Fernwartung.exe','g3Host-ui.exe','g3Host.exe','librustdesk.dll','dylib_virtual_display.dll','verify-opslinx-package.exe'):
+  if p.exists() and name in ('g3Fernwartung.exe','g3Host-ui.exe','g3Host.exe','librustdesk.dll','dylib_virtual_display.dll','verify-opslinx-package.exe','OpsTalX-Outlook.xml','Outlook-einrichten.html'):
    hashes[name]=hashlib.sha256(p.read_bytes()).hexdigest()
    if name=='librustdesk.dll':assert required_exports<=exports(p.read_bytes()),'OTP receiver exports missing from embedded native runtime'
+ for name in ('OpsTalX-Outlook.xml', 'Outlook-einrichten.html'):
+  expected_file = folder/'g3-build/outlook-calendar'/name
+  assert hashes[name] == hashlib.sha256(expected_file.read_bytes()).hexdigest(), name
  gate_key='Software\\'+expected_app+'\\InstallState\\'+expected_app
  gate_rows=[tuple(string(r,i) for i in range(1,5))
             for r in rows("SELECT \x60Root\x60,\x60Key\x60,\x60Name\x60,\x60Value\x60 FROM \x60Registry\x60 WHERE "
