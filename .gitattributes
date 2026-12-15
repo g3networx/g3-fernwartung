@@ -1,2 +1,4 @@
 * text=auto
 g3-build/hbb-common.patch text eol=lf
+g3-build/outlook-calendar/*.html text eol=lf
+g3-build/outlook-calendar/*.xml text eol=lf
