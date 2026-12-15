@@ -9,7 +9,7 @@ def install(tag,guid,parent,feature,lab=False):
     src=base.parent/'msi/calendar'
     root='HKCU' if lab else 'HKLM'
     app=tag(parent,'Directory',Id='OpsTalXCalendarDir',Name='OpsTalX Outlook')
-    for index,name in enumerate(('OpsTalX.Calendar.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')):
+    for index,name in enumerate(('OpsTalX.Calendar.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','OpsTalX.Booking.exe')):
         cid='CalendarPart'+str(index)
         c=tag(app,'Component',Id=cid,Guid=guid('calendar/'+root+'/'+name),Win64='yes')
         tag(feature,'ComponentRef',Id=cid)

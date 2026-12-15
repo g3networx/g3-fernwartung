@@ -18,7 +18,7 @@ foreach($name in @("g3-OpsLinX-$Version-install.msi","g3-OpsLinX-Host-$Version-h
     if($key -ne '#3'){throw 'Missing automatic loading'}
     $dir=Read-CalendarRows $db "SELECT Directory_Parent FROM Directory WHERE Directory='OpsTalXCalendarDir'"
     if($dir -ne 'ProgramFiles64Folder'){throw 'Unexpected location'}
-    foreach($n in 0..3){
+    foreach($n in 0..4){
         $part=Read-CalendarRows $db "SELECT Component_ FROM FeatureComponents WHERE Feature_='Complete' AND Component_='CalendarPart$n'"
         $binary=Read-CalendarRows $db "SELECT FileName FROM File WHERE Component_='CalendarPart$n'"
         if(!$part -or !$binary){throw 'Missing DLL or feature reference'}
