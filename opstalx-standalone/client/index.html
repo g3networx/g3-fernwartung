@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://talx.opslinx.de/__opstalx_app__/; style-src https://talx.opslinx.de/__opstalx_app__/; connect-src https://talx.opslinx.de wss://talx.opslinx.de wss://linx.g3nx.net; worker-src blob: https://talx.opslinx.de/__opstalx_app__/; media-src blob:; img-src https://talx.opslinx.de/__opstalx_app__/; base-uri 'none'; form-action 'none'">
+<title>OpsTalX</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/lib-jitsi-meet.min.js" defer></script>
+<script type="module" src="app.js"></script>
+<header><h1>Ops<span>TalX</span></h1><div>Geräte-ID <output id="device">wird ermittelt</output></div></header>
+<main>
+  <section id="entry">
+    <h2>Konferenz</h2>
+    <div id="calendar-join" hidden>
+      <button id="calendar-guest">Konferenz beitreten</button>
+      <button id="calendar-organizer" class="secondary">Als Organisator beitreten</button>
+    </div>
+    <form id="join">
+      <label>Geschützter Einladungslink <input id="joinLink" type="password" autocomplete="off" required maxlength="128"></label>
+      <button type="submit">Beitreten</button>
+    </form>
+    <div id="incoming" hidden>
+      <p>Du hast eine OpsTalX-Einladung erhalten.</p>
+      <button id="accept">Annehmen</button><button id="decline" class="secondary">Ablehnen</button>
+    </div>
+    <button id="portal" class="secondary">Konferenz im Kundenportal starten</button>
+    <button id="directory" class="secondary" hidden>Kundenadressbuch</button>
+    <div class="actions">
+      <button id="update" class="secondary">Auf Updates prüfen</button>
+      <button id="installUpdate" class="secondary" hidden>Update installieren</button>
+      <output id="updateStatus" role="status"></output>
+    </div>
+    <details><summary>Portal-Freigabelink eingeben</summary>
+      <form id="organize">
+        <label>Freigabelink <input id="grant" type="password" autocomplete="off" required maxlength="2200"></label>
+        <button type="submit">Konferenz starten</button>
+      </form>
+    </details>
+  </section>
+  <section id="session" hidden>
+    <h2>Konferenz</h2>
+    <p>Raumcode <output id="activeCode"></output></p>
+    <div id="keyState" role="status"></div>
+    <div id="moderator" hidden>
+      <button id="shareInvite" type="button">Geschützten Einladungslink kopieren</button>
+      <form id="invite">
+        <label>Geräte-ID <input id="target" inputmode="numeric" required maxlength="18"></label>
+        <button id="inviteDirectory" class="secondary" type="button" hidden>Kundenadressbuch</button>
+        <button type="submit">Einladung senden</button>
+      </form>
+    </div>
+    <div id="media"></div>
+    <div class="actions">
+      <button id="audio" disabled>Mikrofon einschalten</button>
+      <button id="video" disabled>Kamera einschalten</button>
+      <button id="leave" class="secondary">Verlassen</button>
+    </div>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p id="push-status" role="status" aria-live="polite"></p>
+</main>
+</html>

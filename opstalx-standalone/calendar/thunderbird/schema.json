@@ -1,0 +1,5 @@
+[{"namespace":"opstalxCalendar","events":[{"name":"onSchedule","type":"function","parameters":[
+  {"name":"id","type":"string"},{"name":"start","type":"integer"},{"name":"end","type":"integer"}
+]}],"functions":[{"name":"finish","type":"function","async":true,"parameters":[
+  {"name":"id","type":"string"},{"name":"link","type":"string"},{"name":"error","type":"string"}
+]}]}]

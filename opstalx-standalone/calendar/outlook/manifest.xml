@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+  xsi:type="MailApp">
+  <Id>872c4828-8ee8-48ef-89c4-729ef6d4e14d</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>g3 NetworX</ProviderName>
+  <DefaultLocale>de-DE</DefaultLocale>
+  <DisplayName DefaultValue="OpsTalX"/>
+  <Description DefaultValue="OpsTalX-Konferenzen in Outlook-Terminen planen."/>
+  <IconUrl DefaultValue="https://linx.g3nx.net/calendar-addin/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="https://linx.g3nx.net/calendar-addin/icon-128.png"/>
+  <SupportUrl DefaultValue="https://www.opslinx.de/"/>
+  <AppDomains><AppDomain>https://linx.g3nx.net</AppDomain></AppDomains>
+  <Hosts><Host Name="Mailbox"/></Hosts>
+  <Requirements><Sets><Set Name="Mailbox" MinVersion="1.3"/></Sets></Requirements>
+  <FormSettings><Form xsi:type="ItemEdit"><DesktopSettings>
+    <SourceLocation DefaultValue="https://linx.g3nx.net/calendar-addin/pane.html"/>
+  </DesktopSettings></Form></FormSettings>
+  <Permissions>ReadWriteItem</Permissions>
+  <Rule xsi:type="ItemIs" ItemType="Appointment" FormType="Edit"/>
+  <DisableEntityHighlighting>false</DisableEntityHighlighting>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Requirements><bt:Sets DefaultMinVersion="1.5"><bt:Set Name="Mailbox"/></bt:Sets></Requirements>
+    <Hosts><Host xsi:type="MailHost"><DesktopFormFactor>
+      <FunctionFile resid="Pane"/>
+      <ExtensionPoint xsi:type="AppointmentOrganizerCommandSurface">
+        <OfficeTab id="TabDefault"><Group id="OpsTalxGroup">
+          <Label resid="OpsTalx"/>
+          <Control xsi:type="Button" id="OpsTalxSchedule">
+            <Label resid="Schedule"/>
+            <Supertip><Title resid="Schedule"/><Description resid="ScheduleTip"/></Supertip>
+            <Icon><bt:Image size="16" resid="Icon16"/><bt:Image size="32" resid="Icon32"/><bt:Image size="80" resid="Icon80"/></Icon>
+            <Action xsi:type="ShowTaskpane"><SourceLocation resid="Pane"/></Action>
+          </Control>
+        </Group></OfficeTab>
+      </ExtensionPoint>
+    </DesktopFormFactor></Host></Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon16" DefaultValue="https://linx.g3nx.net/calendar-addin/icon-16.png"/>
+        <bt:Image id="Icon32" DefaultValue="https://linx.g3nx.net/calendar-addin/icon-32.png"/>
+        <bt:Image id="Icon80" DefaultValue="https://linx.g3nx.net/calendar-addin/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls><bt:Url id="Pane" DefaultValue="https://linx.g3nx.net/calendar-addin/pane.html"/></bt:Urls>
+      <bt:ShortStrings><bt:String id="OpsTalx" DefaultValue="OpsTalX"/><bt:String id="Schedule" DefaultValue="OpsTalX-Konferenz hinzufügen"/></bt:ShortStrings>
+      <bt:LongStrings><bt:String id="ScheduleTip" DefaultValue="Eine Konferenz für diesen Termin anlegen und den Beitrittslink einfügen."/></bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

@@ -1,0 +1,12 @@
+{
+  "manifest_version": 2,
+  "name": "OpsTalX-Kalender",
+  "version": "0.1.0",
+  "description": "OpsTalX-Konferenzen in Thunderbird-Terminen planen.",
+  "browser_specific_settings": {"gecko": {"id": "calendar@opslinx.de", "strict_min_version": "140.0", "strict_max_version": "162.*"}},
+  "background": {"page": "background.html"},
+  "content_scripts": [{"matches": ["https://linx.g3nx.net/opstalx/calendar/planner*"], "js": ["planner-bridge.js"]}],
+  "experiment_apis": {
+    "opstalxCalendar": {"schema": "schema.json", "parent": {"scopes": ["addon_parent"], "paths": [["opstalxCalendar"]], "script": "editor.js"}}
+  }
+}
