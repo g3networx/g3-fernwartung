@@ -173,7 +173,7 @@ async function enter(room, code, secret, jwt, recovery) {
       if (session.retired.has(track.getParticipantId())) detach(track)
     }
     meeting.setReceiverConstraints({lastN:-1,defaultConstraints:{maxHeight:360}})
-    const canInvite = jwt && !session.membership.closed
+    const canInvite = jwt && !calendarInvite && !session.membership.closed
     call = {meeting, connection, jwt, session, worker:mediaWorker,
       invitation:canInvite ? `opstalx:join/${code}#${secret}` : null,
       tracks:new Map(), suspended:new Set(), restore:new Set(recovery?.restore), retired:new Set(session.retired)}

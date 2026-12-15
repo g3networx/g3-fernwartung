@@ -1,0 +1,26 @@
+[Unit]
+Description=OpsTalX scheduled conference rooms
+After=opstalx-quorum.service network-online.target
+Wants=opstalx-quorum.service network-online.target
+
+[Service]
+User=opstalx-ar
+Group=opstalx-ar
+ExecStart=/usr/bin/python3 -s /opt/opstalx-calendar/server/calendar_service.py
+WorkingDirectory=/opt/opstalx-calendar/server
+Environment=OPSTALX_STATE_NAMESPACE=/opstalx/calendar-v1
+Environment=OPSTALX_STATE_ENDPOINTS=https://127.0.0.1:31790
+Environment=OPSTALX_PORTAL_PUBLIC_KEY_FILE=/opt/opstalx-prod/portal-release.pub
+LoadCredential=jwt.key:/etc/opstalx-prod/jwt.key
+LoadCredential=state-ca.crt:/etc/opstalx-quorum/client-ca.crt
+LoadCredential=state-client.crt:/etc/opstalx-quorum/app.crt
+LoadCredential=state-client.key:/etc/opstalx-quorum/app.key
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

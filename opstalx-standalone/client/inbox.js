@@ -127,6 +127,10 @@ async function sharedIdentity(operation, nonce) {
 }
 
 export async function talxPost(path, body, token, signal) {
+  if (location.pathname.startsWith('/__opstalx_app__/') && /^#calendar=\d{10}\.[A-Za-z0-9_-]{43}$/.test(location.hash) &&
+      (path === '/vas/redeem' || path === '/vas/rejoin')) {
+    path = path.replace('/vas/', '/vas/calendar/')
+  }
   const headers = {'Content-Type':'application/json'}
   if (token) headers.Authorization = 'Bearer ' + token
   const timeout = AbortSignal.timeout(10000)

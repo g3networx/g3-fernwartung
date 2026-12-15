@@ -83,3 +83,31 @@ def install(app, allowed_customers, limit, audit):
         return jsonify(result)
 
     app.register_blueprint(calendar)
+
+    if assets := app.config.get('OPSTALX_CALENDAR_ASSETS'):
+        @app.get('/calendar-addin/<name>')
+        def opstalx_calendar_asset(name):
+            if name in ('OpsTalX-Kalender-Outlook.zip', 'OpsTalX-Kalender-Thunderbird.xpi'):
+                mime = 'application/x-xpinstall' if name.endswith('.xpi') else 'application/zip'
+                return send_from_directory(assets, name, mimetype=mime, as_attachment=True)
+            if name not in ('manifest.xml', 'pane.html', 'pane.mjs', 'meeting.mjs', 'icon-16.png', 'icon-32.png',
+                            'icon-64.png', 'icon-80.png', 'icon-128.png'):
+                abort(404)
+            mime = 'application/javascript' if name.endswith('.mjs') else None
+            return send_from_directory(Path(assets) / 'outlook', name, mimetype=mime)
+
+
+def apply_browser_headers(response):
+    if request.endpoint == 'opstalx_calendar_asset' and request.view_args.get('name') == 'pane.html':
+        response.headers.pop('X-Frame-Options', None)
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; "
+            "connect-src 'self'; frame-ancestors https://outlook.cloud.microsoft https://outlook.office.com "
+            "https://outlook.office365.com https://outlook.live.com https://outlook-sdf.office.com; "
+            "base-uri 'none'; form-action 'self'; object-src 'none'")
+        response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+    elif request.endpoint == 'opstalx_calendar.planner' and request.args.get('mode') == 'outlook':
+        csp = response.headers.get('Content-Security-Policy', '')
+        response.headers['Content-Security-Policy'] = csp.replace(
+            "script-src 'self';", "script-src 'self' https://appsforoffice.microsoft.com;", 1)
+    return response
