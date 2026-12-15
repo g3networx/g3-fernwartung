@@ -1,8 +1,8 @@
 {
-  "version": "1.5.3-g3.70.20305",
-  "displayVersion": "g3.7.0 Build 131226",
-  "buildDate": "2026-12-13",
-  "windowsVersion": "1.70.20305",
-  "dailyInternalSequence": 1,
+  "version": "1.5.3-g3.70.20320",
+  "displayVersion": "g3.7.0 Build 151226",
+  "buildDate": "2026-12-15",
+  "windowsVersion": "1.70.20320",
+  "dailyInternalSequence": 0,
   "feature": "opstalx-e2ee"
 }

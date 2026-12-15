@@ -97,6 +97,7 @@ internal sealed class SetupForm:Form {
   status.SetBounds(25,25,690,85);status.Text=Kind=="host_msi"?"Geprüftes Paket für das Host-Modul laden. Der Windows-Dienst wird gestartet; ein Windows-Neustart wird nicht ausgelöst.":"Geprüftes Installationspaket laden und den Client anschließend automatisch öffnen. Ein Windows-Neustart wird nicht ausgelöst.";
 
   detail.SetBounds(25,115,690,45);detail.ForeColor=Color.FromArgb(165,195,210);
+  if(pid==0) status.Text+=" Für Outlook finden Sie nach der Installation im Startmenü „OpsTalX in Outlook einrichten“.";
   progress.SetBounds(25,170,690,22);stepLabel.SetBounds(25,200,690,30);
   start.SetBounds(465,245,250,35);start.Text="Installation starten";start.BackColor=Color.FromArgb(0,180,215);start.ForeColor=BackColor;start.Click+=async(s,e)=>await Install();Controls.AddRange(new Control[]{status,detail,progress,stepLabel,start});
   progressTimer.Interval=1000;progressTimer.Tick+=(s,e)=>RefreshProgress();FormClosed+=(s,e)=>progressTimer.Dispose();
