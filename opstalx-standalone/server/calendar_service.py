@@ -2,8 +2,10 @@
 
 from http.server import ThreadingHTTPServer
 import json
+import os
 import re
 
+from ha_state import StateUnavailable
 from room import Rooms, base, rooms, state
 
 
@@ -11,7 +13,10 @@ class CalendarRooms(Rooms):
     def do_GET(self):
         if self.path != '/health':
             return self.reply({'error': 'not_found'}, 404)
-        state.transact(('health',), lambda rows: (True, {}))
+        try:
+            state.transact(('health',), lambda rows: (True, {}))
+        except StateUnavailable:
+            return self.reply({'ready': False}, 503)
         self.reply({'ready': True})
 
     def operation(self):
@@ -41,4 +46,5 @@ class CalendarRooms(Rooms):
 
 
 if __name__ == '__main__':
-    ThreadingHTTPServer(('127.0.0.1', 18769), CalendarRooms).serve_forever()
+    port = int(os.environ.get('OPSTALX_ROOM_PORT', '18769'))
+    ThreadingHTTPServer(('127.0.0.1', port), CalendarRooms).serve_forever()
