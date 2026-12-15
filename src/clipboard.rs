@@ -4,10 +4,7 @@ use arboard::{ClipboardData, ClipboardFormat};
 use arboard::{LinuxClipboardKind, SetExtLinux};
 use hbb_common::{bail, log, ResultType};
 use base::message_proto::*;
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex};
 
 pub const CLIPBOARD_NAME: &'static str = "clipboard";
 #[cfg(feature = "unix-file-copy-paste")]
@@ -42,9 +39,7 @@ lazy_static::lazy_static! {
 }
 
 #[cfg(not(target_os = "android"))]
-const CLIPBOARD_GET_MAX_RETRY: usize = 3;
-#[cfg(not(target_os = "android"))]
-const CLIPBOARD_GET_RETRY_INTERVAL_DUR: Duration = Duration::from_millis(33);
+mod retry;
 
 #[cfg(not(target_os = "android"))]
 fn valid_rgba_dimensions(width: i32, height: i32, data_len: usize) -> Option<(usize, usize)> {
@@ -366,27 +361,12 @@ impl ClipboardContext {
         // Related issues:
         // https://github.com/rustdesk/rustdesk/issues/9263
         // https://github.com/rustdesk/rustdesk/issues/9222#issuecomment-2329233175
-        for i in 0..CLIPBOARD_GET_MAX_RETRY {
-            match self.inner.get_formats(formats) {
-                Ok(data) => {
-                    return Ok(data
-                        .into_iter()
-                        .filter(|c| !matches!(c, arboard::ClipboardData::None))
-                        .collect())
-                }
-                Err(e) => match e {
-                    arboard::Error::ClipboardOccupied => {
-                        log::debug!("Failed to get clipboard formats, clipboard is occupied, retrying... {}", i + 1);
-                        std::thread::sleep(CLIPBOARD_GET_RETRY_INTERVAL_DUR);
-                    }
-                    _ => {
-                        log::error!("Failed to get clipboard formats, {}", e);
-                        return Err(e.into());
-                    }
-                },
-            }
-        }
-        bail!("Failed to get clipboard formats, clipboard is occupied, {CLIPBOARD_GET_MAX_RETRY} retries failed");
+        let data = retry::read(
+            || self.inner.get_formats(formats),
+            |e| matches!(e, arboard::Error::ClipboardOccupied),
+            std::thread::sleep,
+        )?;
+        Ok(data.into_iter().filter(|c| !matches!(c, arboard::ClipboardData::None)).collect())
     }
 
     pub fn get(&mut self, side: ClipboardSide, force: bool) -> ResultType<Vec<ClipboardData>> {
