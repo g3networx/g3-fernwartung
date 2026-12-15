@@ -17,6 +17,8 @@ msi_version=runpy.run_path(str(ROOT/'g3-build/package-version.py'))['windows_ver
 payload=ROOT/'flutter/build/windows/x64/runner/Release'
 build_date=re.search(r'pub const BUILD_DATE: &str = "([^"]+)";', (ROOT/'src/version.rs').read_text(encoding='utf-8')).group(1)
 results={}
+calendar=runpy.run_path(str(ROOT/'g3-build/outlook-calendar/component.py'))
+calendar['build']()
 (payload/'g3-update-session.lock').touch(exist_ok=True)
 native_gate_hash=hashlib.sha256((payload/'librustdesk.dll').read_bytes()).hexdigest()
 for kind,app,title in [('windows','g3Fernwartung','g3 OpsLinX'),('host','g3Host','g3 OpsLinX Host')]:
@@ -46,6 +48,7 @@ for kind,app,title in [('windows','g3Fernwartung','g3 OpsLinX'),('host','g3Host'
     tag(target,'Directory',Id='System64Folder')
     programs=tag(target,'Directory',Id='ProgramMenuFolder');menu=tag(programs,'Directory',Id='ApplicationProgramsFolder',Name=title)
     feature=tag(product,'Feature',Id='Complete',Title=title,Level=1)
+    calendar['install'](tag,guid,pf,feature)
     dirs={Path('.'):install}
     def directory(rel):
         if rel in dirs:return dirs[rel]
