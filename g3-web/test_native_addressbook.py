@@ -9,7 +9,7 @@ m.app.config['TESTING']=True;m.init()
 
 class NativeAddressBook(unittest.TestCase):
  def setUp(self):
-  self.client=m.app.test_client();self.browser=m.app.test_client();self.base='https://rust.g3nx.net'
+  self.client=m.app.test_client();self.browser=m.app.test_client();self.base='https://linx.g3nx.net'
   self.headers={'X-G3-Native':'1','Accept':'application/json'}
   self.verifier=secrets.token_urlsafe(32)
   with m.app.app_context():
@@ -21,7 +21,7 @@ class NativeAddressBook(unittest.TestCase):
     m.run('INSERT INTO devices(id,customer_id,name,rustdesk_id,credential) VALUES(?,?,?,?,?)',(did,cid,'Device'+str(did),str(10000000+did),m.enc('test-secret')))
    sid=secrets.token_urlsafe(32);self.sid=hashlib.sha256(sid.encode()).hexdigest()
    m.run('INSERT INTO sessions(token,uid,expires,seen) VALUES(?,?,?,?)',(self.sid,1,int(time.time())+3600,int(time.time())))
-  self.browser.set_cookie('__Host-rdab',sid,domain='rust.g3nx.net',secure=True)
+  self.browser.set_cookie('__Host-rdab',sid,domain='linx.g3nx.net',secure=True)
  def post(self,path,body,client=None,headers=None):
   return (client or self.client).post('/client-addressbook/'+path,json=body,headers=headers or self.headers,base_url=self.base)
  def start(self):
@@ -128,7 +128,7 @@ class NativeAddressBook(unittest.TestCase):
  def test_native_mutations_reject_browser_origin_and_missing_authority(self):
   self.grant()
   body={'id':1,'name':'Denied'}
-  self.assertEqual(self.post('books/save',body,headers=dict(self.headers,Origin='https://rust.g3nx.net')).status_code,403)
+  self.assertEqual(self.post('books/save',body,headers=dict(self.headers,Origin='https://linx.g3nx.net')).status_code,403)
   self.assertEqual(self.post('books/save',body,headers={'X-G3-Native':'1'}).status_code,401)
   with m.app.app_context():m.run('UPDATE users SET active=0 WHERE id=1')
   self.assertEqual(self.post('devices/delete',{'id':1}).status_code,401)

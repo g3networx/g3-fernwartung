@@ -42,7 +42,7 @@ def install(app, m):
   now=int(time.time());device=secrets.token_urlsafe(32);rid=secrets.token_urlsafe(24);display=secrets.token_hex(3).upper()
   m.run('DELETE FROM native_ab_requests WHERE expires<?',(now,))
   m.run('INSERT INTO native_ab_requests VALUES(?,?,?,?,?,NULL)',(digest(device),rid,challenge,display,now+600))
-  return dict(device_code=device,verification_uri='https://rust.g3nx.net/client-addressbook/authorize?request='+rid,display_code=display,expires_in=600)
+  return dict(device_code=device,verification_uri='https://linx.g3nx.net/client-addressbook/authorize?request='+rid,display_code=display,expires_in=600)
 
  @app.route('/client-addressbook/authorize',methods=['GET','POST'])
  def native_ab_authorize():
