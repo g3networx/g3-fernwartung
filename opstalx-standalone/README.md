@@ -13,3 +13,10 @@ Die Outlook-Web-Integration wurde am 15. Dezember 2026 mit einem Exchange-Kalend
 Outlook verwendet das persönliche oder administrativ bereitgestellte XML-Manifest. Das Thunderbird-XPI unterstützt den klassischen Termin-Editor. Die getestete Thunderbird-Version ist 162. Für eine Veröffentlichung über die jeweiligen Verzeichnisse gelten deren eigene Prüfverfahren.
 
 Die Reservierung öffnet fünf Minuten vor dem Termin. Termine können bis 90 Tage im Voraus reserviert werden und dürfen bis zu zwölf Stunden dauern. Bei einer Terminverschiebung muss die Konferenz neu hinzugefügt werden.
+
+## Produktive Downloads
+
+- Outlook verwendet das [XML-Manifest](https://linx.g3nx.net/calendar-addin/manifest.xml) für die Bereitstellung als benutzerdefiniertes Add-in. Das [Outlook-ZIP](https://linx.g3nx.net/calendar-addin/OpsTalX-Kalender-Outlook.zip) enthält das Manifest und die zugehörigen Dateien.
+- In Thunderbird unter **Add-ons und Themes** das [XPI](https://linx.g3nx.net/calendar-addin/OpsTalX-Kalender-Thunderbird.xpi) über **Add-on aus Datei installieren** hinzufügen. Mit Thunderbird 162 wurden auch die dauerhafte Installation und der Neustart geprüft.
+
+Der Kalenderdienst läuft auf beiden TalX-Knoten und verwendet einen eigenen Namensraum im TalX-Quorum.
