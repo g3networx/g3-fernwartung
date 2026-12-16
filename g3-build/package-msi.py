@@ -48,7 +48,7 @@ for kind,app,title in [('windows','g3Fernwartung','g3 OpsLinX'),('host','g3Host'
     tag(target,'Directory',Id='System64Folder')
     programs=tag(target,'Directory',Id='ProgramMenuFolder');menu=tag(programs,'Directory',Id='ApplicationProgramsFolder',Name=title)
     feature=tag(product,'Feature',Id='Complete',Title=title,Level=1)
-    calendar['install'](tag,guid,pf,feature)
+    calendar['install'](tag,guid,pf,feature,version=msi_version)
     dirs={Path('.'):install}
     def directory(rel):
         if rel in dirs:return dirs[rel]

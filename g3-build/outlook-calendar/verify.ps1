@@ -14,10 +14,15 @@ foreach($name in @("g3-OpsLinX-$Version-install.msi","g3-OpsLinX-Host-$Version-h
     $id=Read-CalendarRows $db "SELECT ComponentId FROM Component WHERE Component='CalendarPart0'"
     if(!$id){throw 'Missing calendar component'}
     $ids+=$id
-    $key=Read-CalendarRows $db "SELECT Value FROM Registry WHERE Component_='CalendarPart0' AND Name='LoadBehavior' AND Root=2"
+    $key=Read-CalendarRows $db "SELECT Value FROM Registry WHERE Component_='CalendarRegistration' AND Name='LoadBehavior' AND Root=2"
     if($key -ne '#3'){throw 'Missing automatic loading'}
     $dir=Read-CalendarRows $db "SELECT Directory_Parent FROM Directory WHERE Directory='OpsTalXCalendarDir'"
     if($dir -ne 'ProgramFiles64Folder'){throw 'Unexpected location'}
+    $build=Read-CalendarRows $db "SELECT DefaultDir FROM Directory WHERE Directory='OpsTalXCalendarBuild' AND Directory_Parent='OpsTalXCalendarDir'"
+    $product=Read-CalendarRows $db "SELECT Value FROM Property WHERE Property='ProductVersion'"
+    if(($build -split '\|')[-1] -ne $product){throw 'Wrong calendar version directory'}
+    $code=Read-CalendarRows $db "SELECT Value FROM Registry WHERE Component_='CalendarRegistration' AND Name='CodeBase' AND Root=2"
+    if($code -ne 'file:///[#CalendarPart0File]'){throw 'Unexpected COM target'}
     foreach($n in 0..4){
         $part=Read-CalendarRows $db "SELECT Component_ FROM FeatureComponents WHERE Feature_='Complete' AND Component_='CalendarPart$n'"
         $binary=Read-CalendarRows $db "SELECT FileName FROM File WHERE Component_='CalendarPart$n'"
