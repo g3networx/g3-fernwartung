@@ -43,6 +43,7 @@ import '../g3_powershell_credentials.dart';
 import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
 import 'input_model.dart';
+import 'session_recovery.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
@@ -54,8 +55,6 @@ import 'package:flutter_hbb/native/custom_cursor.dart'
 typedef HandleMsgBox = Function(Map<String, dynamic> evt, String id);
 typedef ReconnectHandle = Function(OverlayDialogManager, SessionID, bool);
 final _constSessionId = Uuid().v4obj();
-// Empirical restart reconnect cadence: keep the last frame briefly and retry quickly.
-const _restartReconnectSilentDelaySecs = 5;
 
 class CachedPeerData {
   Map<String, dynamic> updatePrivacyMode = {};
@@ -123,7 +122,7 @@ class FfiModel with ChangeNotifier {
   bool _touchMode = false;
   late VirtualMouseMode virtualMouseMode;
   Timer? _timer;
-  Timer? _restartReconnectDelayTimer;
+  final _sessionRecovery = SessionRecovery<SessionID>();
   var _reconnects = 1;
   DateTime? _offlineReconnectStartTime;
   bool _androidDocumentPickerActive = false;
@@ -949,6 +948,7 @@ class FfiModel with ChangeNotifier {
       }
     }
     if (type == 'error' || title == 'Connection Error' || type == 'peer_info') {
+      resetRestartReconnectState();
       parent.target?.g3TerminalLogin?.clear();
       parent.target?.g3TerminalLogin = null;
     }
@@ -969,25 +969,17 @@ class FfiModel with ChangeNotifier {
       // Treat restart messages as reconnect control events. Rust still sends
       // title/text for legacy UI and translation reuse; Flutter keeps the last
       // frame briefly, then shows the Connecting overlay.
-      if (_restartReconnectDelayTimer == null) {
+      _sessionRecovery.start(sessionId, (id) {
+        final owner = parent.target;
+        return owner != null && !owner.closed && owner.sessionId == id;
+      }, (id) {
         parent.target?.inputModel.setRelativeMouseMode(false);
         _cancelPendingMonitorRestore();
-        bind.sessionReconnect(sessionId: sessionId, forceRelay: false);
+        bind.sessionReconnect(sessionId: id, forceRelay: false);
         clearPermissions();
-        // Retry once more after the silent window so restart reconnect attempts
-        // are spaced by the empirical short cadence instead of only updating UI.
-        _restartReconnectDelayTimer =
-            Timer(Duration(seconds: _restartReconnectSilentDelaySecs), () {
-          _restartReconnectDelayTimer = null;
-          if (parent.target?.closed == true) {
-            return;
-          }
-          reconnect(dialogManager, sessionId, false);
-        });
-      }
+      }, (id) => reconnect(dialogManager, id, false));
     } else if (type == 'restarting-show') {
-      _restartReconnectDelayTimer?.cancel();
-      _restartReconnectDelayTimer = null;
+      resetRestartReconnectState();
       reconnect(dialogManager, sessionId, false);
     } else if (type == 'wait-remote-accept-nook') {
       showWaitAcceptDialog(sessionId, type, title, text, dialogManager);
@@ -1015,8 +1007,7 @@ class FfiModel with ChangeNotifier {
   }
 
   void resetRestartReconnectState() {
-    _restartReconnectDelayTimer?.cancel();
-    _restartReconnectDelayTimer = null;
+    _sessionRecovery.reset();
   }
 
   void beginAndroidDocumentPicker() {

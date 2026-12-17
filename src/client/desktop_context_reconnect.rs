@@ -3,15 +3,35 @@ use std::{
     time::{Duration, Instant},
 };
 
-// hbb_common wraps WebSocket protocol errors as io::ErrorKind::Other.
+// Older stream adapters can erase the original error kind. Only unwrap
+// known prefixes, never classify arbitrary protocol or TLS errors as resets.
+pub(super) fn websocket_reset(text: &str) -> bool {
+    let mut reason = text.trim();
+    while let Some(rest) = reason.strip_prefix("WebSocket protocol error:") {
+        reason = rest.trim_start();
+    }
+    reason.eq_ignore_ascii_case("Connection reset without closing handshake")
+}
+
 pub(super) fn transport_error_kind(error: &Error) -> ErrorKind {
-    if error.kind() == ErrorKind::Other
-        && error.to_string()
-            == "WebSocket protocol error: WebSocket protocol error: Connection reset without closing handshake"
-    {
+    if error.kind() == ErrorKind::Other && websocket_reset(&error.to_string()) {
         return ErrorKind::ConnectionReset;
     }
     error.kind()
+}
+
+pub(super) fn diagnostic(kind: ErrorKind, reason: &str) -> Option<&'static str> {
+    match kind {
+        ErrorKind::ConnectionReset if websocket_reset(reason) => Some(
+            "[OLX-WS-01] Die WebSocket-Verbindung endete ohne Abschlussmeldung. Bitte erneut verbinden."),
+        ErrorKind::ConnectionReset => Some(
+            "[OLX-NET-01] Die Netzwerkverbindung wurde zurückgesetzt. Bitte erneut verbinden."),
+        ErrorKind::ConnectionAborted | ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe => Some(
+            "[OLX-NET-02] Der Datenstrom wurde unterbrochen. Bitte erneut verbinden."),
+        ErrorKind::TimedOut => Some(
+            "[OLX-NET-03] Die Gegenstelle hat nicht rechtzeitig geantwortet. Bitte die Verbindung prüfen."),
+        _ => None,
+    }
 }
 
 // Windows may move between the sign-in, RDP and console desktops in several
@@ -63,6 +83,7 @@ fn is_transport_close(error: Option<ErrorKind>) -> bool {
                 | ErrorKind::ConnectionAborted
                 | ErrorKind::BrokenPipe
                 | ErrorKind::UnexpectedEof
+                | ErrorKind::TimedOut
         )
     )
 }
@@ -70,6 +91,30 @@ fn is_transport_close(error: Option<ErrorKind>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrapped_resets_and_native_reset_have_distinct_messages() {
+        for prefix in ["", "WebSocket protocol error: ", "WebSocket protocol error: WebSocket protocol error: "] {
+            let raw = format!("{prefix}Connection reset without closing handshake");
+            let kind = transport_error_kind(&Error::other(raw.clone()));
+            assert_eq!(kind, ErrorKind::ConnectionReset);
+            assert!(diagnostic(kind, &raw).unwrap().contains("OLX-WS-01"));
+        }
+        assert!(diagnostic(ErrorKind::ConnectionReset, "10054").unwrap().contains("OLX-NET-01"));
+        for raw in ["Handshake not finished", "Invalid certificate", "invalid: Connection reset without closing handshake"] {
+            assert_eq!(transport_error_kind(&Error::other(raw.to_owned())), ErrorKind::Other);
+        }
+        assert_eq!(transport_error_kind(&Error::new(ErrorKind::PermissionDenied, "Connection reset without closing handshake")), ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn timeout_is_bounded_and_requires_an_authenticated_session() {
+        let mut r = DesktopContextReconnect::default();
+        let start = Instant::now();
+        assert!(!r.should_retry(start,false,Some(ErrorKind::TimedOut)));
+        assert!(r.should_retry(start,true,Some(ErrorKind::TimedOut)));
+        assert!(!r.should_retry(start+GRACE_PERIOD,true,Some(ErrorKind::TimedOut)));
+    }
 
     #[test]
     fn websocket_abrupt_close_uses_the_bounded_reconnect_window() {

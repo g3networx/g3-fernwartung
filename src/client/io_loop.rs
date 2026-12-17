@@ -302,7 +302,9 @@ impl<T: InvokeUiSession> Remote<T> {
                                     Err(err) => {
                                         let kind = super::desktop_context_reconnect::transport_error_kind(&err);
                                         if !self.retry_after_desktop_transport_close(is_secured, Some(kind)) {
-                                            self.handler.on_establish_connection_error(err.to_string());
+                                            let raw = err.to_string();
+                                            let message = super::desktop_context_reconnect::diagnostic(kind, &raw);
+                                            self.handler.on_establish_connection_error(message.unwrap_or(&raw).to_owned());
                                         }
                                         break;
                                     }
@@ -342,7 +344,9 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                         _ = self.timer.tick() => {
                             if last_recv_time.elapsed() >= SEC30 {
-                                self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                if !self.retry_after_desktop_transport_close(is_secured, Some(std::io::ErrorKind::TimedOut)) {
+                                    self.handler.msgbox("error", "Connection Error", "Timeout", "");
+                                }
                                 break;
                             }
                             if !self.read_jobs.is_empty() {

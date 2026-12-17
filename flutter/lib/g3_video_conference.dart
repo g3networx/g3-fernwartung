@@ -5,6 +5,26 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'g3_addressbook_api.dart';
 
+class OpsTalXIcon extends StatelessWidget {
+  const OpsTalXIcon({super.key});
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Image.asset('assets/opstalx.png',
+            width: 22, height: 22, excludeFromSemantics: true),
+      );
+}
+
+const conferenceMenuItem = PopupMenuItem<String>(
+  value: 'conference',
+  child: Row(mainAxisSize: MainAxisSize.min, children: [
+    OpsTalXIcon(),
+    SizedBox(width: 8),
+    Flexible(child: Text('Videokonferenz')),
+  ]),
+);
+
 bool canStartG3VideoConference(Object? deviceId) =>
     (Platform.isWindows || Platform.isAndroid) &&
     deviceId is String &&

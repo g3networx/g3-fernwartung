@@ -475,7 +475,7 @@ class _G3LocalAddressBookState extends State<G3LocalAddressBook> {
   List<PopupMenuEntry<String>> entryActions(G3LocalEntry entry) => [
         const PopupMenuItem(value: 'desktop', child: Text('Desktop verbinden')),
         if (canStartG3VideoConference(entry.id))
-          const PopupMenuItem(value: 'conference', child: Text('Videokonferenz')),
+          conferenceMenuItem,
         if (widget.onShell != null)
           const PopupMenuItem(value: 'shell', child: Text('PowerShell')),
         const PopupMenuItem(value: 'files', child: Text('Dateiexplorer')),

@@ -145,7 +145,7 @@ index 25ed666..870a899 100644
  impl Encrypt {
      pub fn new(key: Key) -> Self {
 diff --git a/src/websocket.rs b/src/websocket.rs
-index 02f0b12..bac5a1b 100644
+index 02f0b12..60b4a0f 100644
 --- a/src/websocket.rs
 +++ b/src/websocket.rs
 @@ -318,6 +318,53 @@ impl WsFramedStream {
@@ -202,7 +202,17 @@ index 02f0b12..bac5a1b 100644
      #[inline]
      pub fn set_raw(&mut self) {
          self.encrypt = None;
-@@ -453,6 +500,46 @@ impl WsFramedStream {
+@@ -407,6 +454,9 @@ impl WsFramedStream {
+                     log::error!("{}", e);
+                     return Some(Err(match e {
+                         tungstenite::Error::Io(err) => err,
++                        err @ tungstenite::Error::Protocol(
++                            tungstenite::error::ProtocolError::ResetWithoutClosingHandshake,
++                        ) => Error::new(ErrorKind::ConnectionReset, err),
+                         err => Error::new(ErrorKind::Other, err),
+                     }));
+                 }
+@@ -453,6 +503,46 @@ impl WsFramedStream {
      }
  }
  

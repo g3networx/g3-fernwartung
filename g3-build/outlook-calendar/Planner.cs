@@ -35,15 +35,37 @@ namespace OpsTalX {
         public string name {get;set;}
         public override string ToString() {return name;}
     }
+    sealed class BookingFailure : Exception {
+        internal BookingFailure(int code) : base(FailureText(code)) {}
+    }
+    internal static string FailureText(int code) {
+        switch(code) {
+            case 3: return "[TALX-03] Anmeldung abgelaufen. Bitte im OpsLinX-Adressbuch neu anmelden.";
+            case 4: return "[TALX-04] Für diesen Kunden fehlt die Konferenzberechtigung.";
+            case 5: return "[TALX-05] Das Portal hat die Anfrage abgelehnt. Bitte erneut versuchen.";
+            case 7: return "[TALX-07] Ungültige Termindaten. Bitte Beginn und Ende prüfen.";
+            case 8: return "[TALX-08] Das Portal hat den angeforderten Eintrag nicht gefunden.";
+            case 9: return "[TALX-09] Reservierungskonflikt. Bitte den Termin erneut öffnen.";
+            case 10: return "[TALX-10] Zu viele Anfragen. Bitte kurz warten.";
+            case 11: return "[TALX-11] Der Konferenzdienst ist vorübergehend nicht verfügbar.";
+            case 12: return "[TALX-12] Zeitüberschreitung. Bitte im selben Fenster erneut versuchen.";
+            case 13: return "[TALX-13] Die sichere Verbindung zum Portal ist fehlgeschlagen.";
+            case 14: return "[TALX-14] Die Portalantwort enthält keine gültigen Konferenzdaten.";
+            case 15: return "[TALX-15] Portal nicht erreichbar. Bitte die Netzwerkverbindung prüfen.";
+            case 16: return "[TALX-16] Das Buchungsprogramm fehlt. Bitte die OpsLinX-Installation reparieren.";
+            default: return "[TALX-06] Buchung fehlgeschlagen. Bitte die OpsLinX-Installation prüfen.";
+        }
+    }
     static async Task<string> Booking(string args) {
         var binary=Path.Combine(Path.GetDirectoryName(typeof(Planner).Assembly.Location),"OpsTalX.Booking.exe");
+        if(!File.Exists(binary)) throw new BookingFailure(16);
         var info=new ProcessStartInfo(binary,args) {UseShellExecute=false,CreateNoWindow=true,
             StandardOutputEncoding=System.Text.Encoding.UTF8,RedirectStandardOutput=true};
         using(var process=Process.Start(info)) {
             string json=await process.StandardOutput.ReadToEndAsync();
             await Task.Run(()=>process.WaitForExit());
-            if(process.ExitCode==3) return null;
-            if(process.ExitCode!=0) throw new InvalidDataException();
+            if(process.ExitCode==3 && args=="customers") return null;
+            if(process.ExitCode!=0) throw new BookingFailure(process.ExitCode);
             return json;
         }
     }
@@ -64,10 +86,10 @@ namespace OpsTalX {
                 if(IsDisposed) return;
                 if(json!=null) {
                     var customers=new JavaScriptSerializer().Deserialize<Customer[]>(json);
-                    if(customers.Length==0) {status.Text="Keine Konferenzberechtigung vorhanden.";return;}
+                    if(customers.Length==0) {status.Text="[TALX-04] Keine Konferenzberechtigung vorhanden.";return;}
                     var list=new ComboBox {Width=380,DropDownStyle=ComboBoxStyle.DropDownList,DataSource=customers};
                     var reserve=new Button {Text="Konferenz anlegen",AutoSize=true};
-                    var note=new Label {AutoSize=true};
+                    var note=new Label {AutoSize=true,MaximumSize=new System.Drawing.Size(560,0)};
                     var panel=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,Padding=new Padding(16)};
                     panel.Controls.Add(new Label {AutoSize=true,Text=DateTime.SpecifyKind(start,DateTimeKind.Utc).ToLocalTime().ToString("g")+" – "+DateTime.SpecifyKind(end,DateTimeKind.Utc).ToLocalTime().ToString("t")});
                     panel.Controls.Add(list);panel.Controls.Add(reserve);panel.Controls.Add(note);
@@ -81,16 +103,16 @@ namespace OpsTalX {
                             var result=await Booking("reserve "+customer.id+" "+Unix(start)+" "+Unix(end)+" "+state);
                             if(IsDisposed) return;
                             Link=result==null ? null : CreateLink(result);
-                            if(Link==null) throw new InvalidDataException();
+                            if(Link==null) throw new BookingFailure(14);
                             DialogResult=DialogResult.OK;
-                        } catch {
-                            if(!IsDisposed){note.Text="Reservierung fehlgeschlagen. Bitte erneut versuchen.";reserve.Enabled=list.Enabled=true;}
+                        } catch (Exception ex) {
+                            if(!IsDisposed){note.Text=ex is BookingFailure ? ex.Message : FailureText(14);reserve.Enabled=list.Enabled=true;}
                         }
                     };
                     return;
                 }
-            } catch {
-                if(!IsDisposed)status.Text="Die OpsLinX-Kundenliste konnte nicht geladen werden.";
+            } catch (Exception ex) {
+                if(!IsDisposed)status.Text=ex is BookingFailure ? ex.Message : FailureText(6);
                 return;
             }
             status.Visible=false;back.Visible=true;
@@ -123,12 +145,12 @@ namespace OpsTalX {
                             if(Link==null) throw new InvalidDataException();
                             BeginInvoke(new Action(()=>{DialogResult=DialogResult.OK;}));
                         }
-                    } catch { if(!IsDisposed) MessageBox.Show("Kein gültiger Konferenzcode empfangen.", "OpsTalX"); }
+                    } catch { if(!IsDisposed) MessageBox.Show(FailureText(14), "OpsTalX"); }
                 };
                 back.Click += (s,e) => core.Navigate(url);
                 core.Navigate(url);
             } catch {
-                if (!IsDisposed) {MessageBox.Show("Bitte die Microsoft Edge WebView2-Laufzeit prüfen.", "OpsTalX"); Close();}
+                if (!IsDisposed) {MessageBox.Show("[TALX-17] Das Anmeldefenster konnte nicht geöffnet werden. Bitte Netzwerk und WebView2 prüfen.", "OpsTalX"); Close();}
             }
         };
     }

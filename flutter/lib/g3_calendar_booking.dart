@@ -1,5 +1,6 @@
 // Same current-user session as the address book. No credentials in the
 // Outlook process, command line, output or calendar item.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/io_client.dart';
@@ -56,7 +57,15 @@ Future<void> main(List<String> args) async {
   } on G3AddressBookExpired {
     exitCode = 3;
   } on G3AddressBookRequestError catch (e) {
-    exitCode = e.status == 403 ? 4 : 5;
+    exitCode = const {400: 7, 403: 4, 404: 8, 409: 9, 429: 10, 503: 11}[e.status] ?? 5;
+  } on TimeoutException {
+    exitCode = 12;
+  } on TlsException {
+    exitCode = 13;
+  } on FormatException {
+    exitCode = 14;
+  } on SocketException {
+    exitCode = 15;
   } catch (error) {
     stderr.writeln(error.runtimeType);
     exitCode = 6;

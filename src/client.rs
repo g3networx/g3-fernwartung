@@ -104,7 +104,6 @@ mod audio_playback_recovery;
 mod audio_state_tests;
 pub mod file_trait;
 pub mod helper;
-#[cfg(feature = "flutter")]
 mod desktop_context_reconnect;
 pub mod io_loop;
 pub mod screenshot;

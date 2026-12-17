@@ -460,7 +460,7 @@ class _G3AddressBookState extends State<G3AddressBook> {
       items: [
         const PopupMenuItem(value: 'desktop', child: Text('Desktop verbinden')),
         if (canStartG3VideoConference(device['rustdesk_id']))
-          const PopupMenuItem(value: 'conference', child: Text('Videokonferenz')),
+          conferenceMenuItem,
         if (widget.onPowerShell != null)
           const PopupMenuItem(value: 'shell', child: Text('PowerShell')),
         if (widget.onFileExplorer != null)
@@ -575,7 +575,7 @@ class _G3AddressBookState extends State<G3AddressBook> {
                 if (canStartG3VideoConference(deviceId))
                   FilledButton.icon(
                     onPressed: busy ? null : () => startConference(d),
-                    icon: const Icon(Icons.video_call),
+                    icon: const OpsTalXIcon(),
                     label: const Text('Videokonferenz'),
                   ),
               ]),

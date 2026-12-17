@@ -8,7 +8,7 @@ if (!(Test-Path "$pkg\lib\net462\Microsoft.Web.WebView2.Core.dll")) {
 }
 $lib="$pkg\lib\net462\Microsoft.Web.WebView2"
 New-Item -ItemType Directory -Force $Destination | Out-Null
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /optimize+ /reference:System.Web.Extensions.dll /codepage:65001 "/out:$Destination\OpsTalX.Calendar.dll" "$PSScriptRoot\OfficeInterfaces.cs" "/reference:$lib.Core.dll" "/reference:$lib.WinForms.dll" "$PSScriptRoot\Calendar.cs" "$PSScriptRoot\Planner.cs"
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /optimize+ "/resource:$PSScriptRoot\..\..\flutter\assets\opstalx.png,OpsTalX.png" /reference:System.Web.Extensions.dll /codepage:65001 "/out:$Destination\OpsTalX.Calendar.dll" "$PSScriptRoot\OfficeInterfaces.cs" "/reference:$lib.Core.dll" "/reference:$lib.WinForms.dll" "$PSScriptRoot\Calendar.cs" "$PSScriptRoot\Planner.cs"
 if ($LASTEXITCODE) {throw 'Outlook build failed'}
 $booking=Join-Path $Destination 'OpsTalX.Booking.exe'
 Push-Location "$PSScriptRoot\..\..\flutter"
