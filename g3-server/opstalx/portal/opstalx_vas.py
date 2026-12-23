@@ -10,7 +10,7 @@ import time
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
-from flask import abort, g, jsonify, redirect, render_template, request
+from flask import abort, g, jsonify, redirect, render_template, request, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 
@@ -160,6 +160,46 @@ def install(app, m, native_identity, native_json):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.route("/opstalx/conference", methods=["GET", "POST"])
+    def opstalx_conference():
+        values = request.form if request.method == "POST" else request.args
+        customer_id = values.get("customer", "")
+        device_id = values.get("device", "")
+        if not re.fullmatch(r"[1-9][0-9]{0,17}", customer_id) or not re.fullmatch(r"[0-9]{6,16}", device_id):
+            abort(400)
+        if not g.get("user"):
+            if request.method == "POST":
+                abort(401)
+            response = redirect("/login")
+            response.set_cookie("__Host-opstalx-resume", f"conference.{customer_id}.{device_id}",
+                                max_age=300, secure=True, httponly=True, samesite="Lax", path="/")
+            return response
+        if g.user["setup"]:
+            abort(403)
+        customer = next((entry for entry in allowed_customers() if entry["id"] == int(customer_id)), None)
+        if customer is None:
+            abort(404)
+        devices = m.db().execute("""
+            WITH RECURSIVE tree(id) AS (
+                SELECT id FROM customers WHERE id=?
+                UNION SELECT c.id FROM customers c JOIN tree ON c.parent_id=tree.id
+            )
+            SELECT d.customer_id, d.name FROM devices d JOIN tree ON d.customer_id=tree.id
+            WHERE d.rustdesk_id=?
+        """, (customer["id"], device_id)).fetchall()
+        if len(devices) != 1 or not m.access(devices[0]["customer_id"], "view"):
+            abort(404)
+        launch_url = None
+        if request.method == "POST":
+            grant = room_grant(customer["id"], "opstalx_conference_start")
+            launch_url = f"opstalx://conference?device={device_id}#grant={grant}"
+        response = app.make_response(render_template("opstalx_conference.html", customer=customer,
+                                                     device=devices[0]["name"], device_id=device_id,
+                                                     launch_url=launch_url))
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
     @app.route("/opstalx/vas", methods=["GET", "POST"])
     def opstalx_vas():
         if not g.get("user"):
@@ -232,7 +272,11 @@ def install(app, m, native_identity, native_json):
 
     @app.after_request
     def resume_vas(response):
-        target = {"1": "/opstalx/vas", "directory": "/opstalx/directory"}.get(request.cookies.get("__Host-opstalx-resume"))
+        resume = request.cookies.get("__Host-opstalx-resume", "")
+        target = {"1": "/opstalx/vas", "directory": "/opstalx/directory"}.get(resume)
+        conference = re.fullmatch(r"conference\.([1-9][0-9]{0,17})\.([0-9]{6,16})", resume)
+        if conference:
+            target = url_for("opstalx_conference", customer=conference[1], device=conference[2])
         if (request.endpoint in ("login", "central_callback") and target
                 and response.status_code == 302 and response.location == "/"):
             response.location = target
