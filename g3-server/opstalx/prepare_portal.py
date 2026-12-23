@@ -10,7 +10,7 @@ addressbook = stage / 'native_addressbook.py'
 
 target = {
     guard: ("'native_ab_connect','native_ab_logout'",
-            "'native_ab_connect','native_ab_vas_start','native_ab_logout'"),
+            "'native_ab_connect','native_ab_vas_start','jarvis_opstalx_conference','native_ab_logout'"),
     addressbook: (
         ' install_edit(app,m,identity,native_json)',
         ' install_edit(app,m,identity,native_json)\n'

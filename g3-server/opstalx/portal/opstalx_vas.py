@@ -1,5 +1,6 @@
 """Issue short-lived OpsTalX launch grants from OpsLinX customer identities."""
 from base64 import b64decode, urlsafe_b64encode
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -95,10 +96,15 @@ def install(app, m, native_identity, native_json):
             entry["id"] == customer_id for entry in allowed_customers()
         ):
             abort(403)
+        m.limited("opstalx-start:" + str(g.user["uid"]), 12)
+        grant = sign_room_grant(customer_id)
+        m.audit(audit_event, customer_id)
+        return grant
+
+    def sign_room_grant(customer_id):
         key = app.config.get("OPSTALX_SIGNING_KEY")
         if key is None:
             abort(503)
-        m.limited("opstalx-start:" + str(g.user["uid"]), 12)
         claim = {
             "aud": "talx.opslinx.de",
             "iss": "opslinx-portal",
@@ -107,9 +113,53 @@ def install(app, m, native_identity, native_json):
             "jti": secrets.token_hex(16),
         }
         payload = b64(json.dumps(claim, separators=(",", ":")).encode())
-        grant = payload + "." + b64(key.sign(payload.encode()))
-        m.audit(audit_event, customer_id)
-        return grant
+        return payload + "." + b64(key.sign(payload.encode()))
+
+    @app.post("/service-opstalx/v1/conference")
+    def jarvis_opstalx_conference():
+        # This endpoint uses service authentication and does not create a browser session.
+        try:
+            path = app.config.get("OPSTALX_JARVIS_SCOPE", "/etc/opslinx/jarvis-opstalx.json")
+            scope = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(scope, dict) or not re.fullmatch(r"[a-f0-9]{64}", scope.get("token_sha256", "")):
+                raise ValueError("invalid scope")
+        except (OSError, TypeError, ValueError):
+            abort(503)
+        header = request.headers.get("Authorization", "")
+        digest = scope.get("token_sha256", "")
+        if (not re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", header)
+                or not secrets.compare_digest(sha256(header[7:].encode()).hexdigest(), digest)):
+            abort(401)
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            abort(400)
+        customer_id, device_id, actor = (data.get(key) for key in ("customer_id", "device_id", "actor"))
+        if (type(customer_id) is not int or not isinstance(device_id, str)
+                or not re.fullmatch(r"[0-9]{6,16}", device_id)
+                or not isinstance(actor, str) or not re.fullmatch(r"[A-Za-z0-9_.@\\-]{1,128}", actor)):
+            abort(400)
+        if (customer_id != scope.get("customer_id")
+                or customer_id not in app.config.get("OPSTALX_CUSTOMER_IDS", ())):
+            abort(403)
+        m.limited("opstalx-jarvis:" + actor.lower(), 12)
+        devices = customer_devices(customer_id, device_id)
+        if len(devices) != 1:
+            abort(404)
+        grant = sign_room_grant(customer_id)
+        m.audit("opstalx_jarvis_conference_start", f"{customer_id}:{device_id} ({actor})")
+        response = jsonify(grant=grant, device=device_id)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def customer_devices(customer_id, device_id):
+        return m.db().execute("""
+            WITH RECURSIVE tree(id) AS (
+                SELECT id FROM customers WHERE id=? AND parent_id IS NULL
+                UNION SELECT c.id FROM customers c JOIN tree ON c.parent_id=tree.id
+            )
+            SELECT d.customer_id, d.name FROM devices d JOIN tree ON d.customer_id=tree.id
+            WHERE d.rustdesk_id=?
+        """, (customer_id, device_id)).fetchall()
 
     def launch(customer_id):
         return "https://talx.opslinx.de/vas/launch#grant=" + room_grant(customer_id, "opstalx_room_start")
@@ -179,14 +229,7 @@ def install(app, m, native_identity, native_json):
         customer = next((entry for entry in allowed_customers() if entry["id"] == int(customer_id)), None)
         if customer is None:
             abort(404)
-        devices = m.db().execute("""
-            WITH RECURSIVE tree(id) AS (
-                SELECT id FROM customers WHERE id=?
-                UNION SELECT c.id FROM customers c JOIN tree ON c.parent_id=tree.id
-            )
-            SELECT d.customer_id, d.name FROM devices d JOIN tree ON d.customer_id=tree.id
-            WHERE d.rustdesk_id=?
-        """, (customer["id"], device_id)).fetchall()
+        devices = customer_devices(customer["id"], device_id)
         if len(devices) != 1 or not m.access(devices[0]["customer_id"], "view"):
             abort(404)
         launch_url = None
