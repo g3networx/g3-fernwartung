@@ -101,7 +101,8 @@ jobs:
     - name: Test macOS session owner detection
       shell: bash
       run: |
-        rustc --test src/g3_sessions/macos_process.rs -o "$RUNNER_TEMP/test-macos-session-owner"
+        printf '#[path = "%s"]\nmod macos_process;\n' "$GITHUB_WORKSPACE/src/g3_sessions/macos_process.rs" > "$RUNNER_TEMP/test_macos_session_owner.rs"
+        rustc --test "$RUNNER_TEMP/test_macos_session_owner.rs" -o "$RUNNER_TEMP/test-macos-session-owner"
         "$RUNNER_TEMP/test-macos-session-owner"
     - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
       with:
