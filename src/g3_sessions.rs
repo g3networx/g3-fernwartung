@@ -28,7 +28,11 @@ fn alive(pid:u32)->bool {
     #[link(name="kernel32")] extern "system" {fn OpenProcess(access:u32,inherit:i32,pid:u32)->*mut c_void;fn WaitForSingleObject(h:*mut c_void,ms:u32)->u32;fn CloseHandle(h:*mut c_void)->i32;fn GetLastError()->u32;}
     unsafe {let h=OpenProcess(0x100000,0,pid);if h.is_null(){return GetLastError()==5;}let state=WaitForSingleObject(h,0);CloseHandle(h);state!=0}
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod macos_process;
+#[cfg(target_os = "macos")]
+use macos_process::alive;
+#[cfg(not(any(windows, target_os = "macos")))]
 fn alive(pid:u32)->bool {std::path::Path::new(&format!("/proc/{pid}")).exists()}
 fn http()->Option<reqwest::blocking::Client> {reqwest::blocking::Client::builder().https_only(true).redirect(reqwest::redirect::Policy::none()).use_rustls_tls().timeout(Duration::from_secs(4)).build().ok()}
 fn lease(c:&reqwest::blocking::Client,event:&str,op:&str,key:&str)->Result<bool,()> {
