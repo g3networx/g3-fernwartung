@@ -11,6 +11,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/g3_installed_version.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
@@ -134,7 +135,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             _g3Action(context, Icons.system_update_alt_rounded, 'Updates',
                 () => showG3Update(context)),
             const SizedBox(height: 10),
-            Text('Version $g3DisplayVersion',
+            G3InstalledVersionText(prefix: 'Version ',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11,
                     color: Theme.of(context).textTheme.bodySmall?.color?.withOpacity(0.65))),

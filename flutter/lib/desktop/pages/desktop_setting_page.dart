@@ -1,4 +1,4 @@
-import '../../g3_update_check.dart' show g3DisplayVersion;
+import '../../g3_installed_version.dart';
 import '../widgets/g3_legal_notices.dart';
 import '../../g3_passwords.dart';
 import 'dart:async';
@@ -2621,7 +2621,9 @@ class _AboutState extends State<_About> {
                 height: 8.0,
               ),
               SelectionArea(
-                  child: Text('${translate('Version')}: ${isG3 ? g3DisplayVersion : version}')
+                  child: (isG3
+                          ? G3InstalledVersionText(prefix: '${translate('Version')}: ')
+                          : Text('${translate('Version')}: $version'))
                       .marginSymmetric(vertical: 4.0)),
               SelectionArea(
                   child: Text('${translate('Build Date')}: $buildDate')

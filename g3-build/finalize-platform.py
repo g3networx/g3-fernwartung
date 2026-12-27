@@ -45,6 +45,9 @@ else:
    app=out/'g3Fernwartung.app';run(['ditto',str(apps[0]),str(app)])
   finally:run(['hdiutil','detach',str(mount)])
  info=app/'Contents/Info.plist';data=plistlib.loads(info.read_bytes());data['CFBundleIdentifier']='de.g3networx.fernwartung';data['CFBundleName']='g3 OpsLinX';data['CFBundleDisplayName']='g3 OpsLinX';data['G3BuildVersion']=version;data['CFBundleURLTypes']=[{'CFBundleTypeRole':'Editor','CFBundleURLName':'de.g3networx.fernwartung','CFBundleURLSchemes':['g3fernwartung']}];info.write_bytes(plistlib.dumps(data))
+ if os.environ.get('G3_MACOS_BUILD_NUMBER'):
+  assert data['CFBundleVersion']==version.rsplit('.',1)[-1]==os.environ['G3_MACOS_BUILD_NUMBER'], 'Bundle build number disagrees with release provenance'
+  checks+=['CFBundleVersion matches the release build number']
  from runpy import run_path
  packaging_adjustments=run_path(str(root/'g3-build/macos-prune-swift.py'))['prune'](app,arch)
  minimum=run_path(str(root/'g3-build/macos-minimum.py'))['bundle_minimum'](app,arch)
