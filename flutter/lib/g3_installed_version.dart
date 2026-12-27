@@ -1,5 +1,4 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -35,7 +34,9 @@ class G3InstalledVersionText extends StatelessWidget {
   Widget build(BuildContext context) {
     Text label(String version) => Text('$prefix$version',
         style: style, textAlign: textAlign);
-    if (!Platform.isMacOS) return label(g3DisplayVersion);
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+      return label(g3DisplayVersion);
+    }
     return FutureBuilder<String>(
       future: _macVersion,
       builder: (context, snapshot) => label(snapshot.data ?? _g3ReleaseLabel),
