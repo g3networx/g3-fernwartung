@@ -932,20 +932,29 @@ def build_deb_from_folder(version, binary_folder, want_drm=False):
 
 
 def build_flutter_dmg(version, features):
+    rust_target = os.environ.get('OPSLINX_MACOS_TARGET')
+    if rust_target not in (None, '', 'aarch64-apple-darwin'):
+        raise ValueError(f'Unsupported macOS cross-build target: {rust_target}')
+    cargo_target = f' --target {rust_target}' if rust_target else ''
+    release_dir = Path('target')
+    if rust_target:
+        release_dir /= rust_target
+    release_dir /= 'release'
     if not skip_cargo:
         # set minimum osx build target, now is 10.14, which is the same as the flutter xcode project
         system2(
-            f'MACOSX_DEPLOYMENT_TARGET=10.14 cargo build --locked --features {features} --release')
+            f'MACOSX_DEPLOYMENT_TARGET=10.14 cargo build --locked --features {features} --release{cargo_target}')
     # copy dylib
-    system2(
-        "cp target/release/liblibrustdesk.dylib target/release/librustdesk.dylib")
+    (Path('target') / 'release').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(release_dir / 'liblibrustdesk.dylib', 'target/release/librustdesk.dylib')
+    if rust_target:
+        shutil.copy2(release_dir / 'service', 'target/release/service')
     os.chdir('flutter')
-    # cargo builds a single-arch dylib for the host; restrict Xcode to the same arch
-    # so the universal-by-default ARCHS_STANDARD doesn't try to link a missing slice.
-    # FLUTTER_XCODE_* env vars are forwarded to xcodebuild as build settings.
-    mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
+    # Match the single architecture produced by cargo.
+    mac_arch = 'arm64' if rust_target or platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
+    only_active = 'NO' if rust_target else 'YES'
     system2(
-        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
+        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH={only_active} flutter build macos --release')
     system2('cp -rf ../target/release/service ./build/macos/Build/Products/Release/RustDesk.app/Contents/MacOS/')
     '''
     system2(

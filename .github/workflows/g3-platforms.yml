@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: ${{ fromJSON(inputs.build_scope == 'macos_arm64' && '[{"target":"aarch64-apple-darwin","os":"macos-26","extra-build-args":"--screencapturekit","arch":"aarch64","vcpkg-triplet":"arm64-osx"}]' || '[{"target":"x86_64-apple-darwin","os":"macos-15-intel","extra-build-args":"","arch":"x86_64","vcpkg-triplet":"x64-osx"},{"target":"aarch64-apple-darwin","os":"macos-15","extra-build-args":"--screencapturekit","arch":"aarch64","vcpkg-triplet":"arm64-osx"}]') }}
+        job: ${{ fromJSON(inputs.build_scope == 'macos_arm64' && '[{"target":"aarch64-apple-darwin","os":"macos-15-intel","extra-build-args":"--screencapturekit","arch":"aarch64","vcpkg-triplet":"arm64-osx","cross-target":"aarch64-apple-darwin"}]' || '[{"target":"x86_64-apple-darwin","os":"macos-15-intel","extra-build-args":"","arch":"x86_64","vcpkg-triplet":"x64-osx"},{"target":"aarch64-apple-darwin","os":"macos-15","extra-build-args":"--screencapturekit","arch":"aarch64","vcpkg-triplet":"arm64-osx"}]') }}
     steps:
     - name: Checkout source code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -114,6 +114,8 @@ jobs:
         vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
         doNotCache: false
     - name: Install vcpkg dependencies
+      env:
+        VCPKG_DEFAULT_TRIPLET: ${{ matrix.job.vcpkg-triplet }}
       run: "if ! $VCPKG_ROOT/vcpkg \\\n  install \\\n  --x-install-root=\"$VCPKG_ROOT/installed\"; then\n  find \"${VCPKG_ROOT}/\" -name\
         \ \"*.log\" | while read -r _1; do\n    echo \"$_1:\"\n    echo \"======\"\n    cat \"$_1\"\n    echo \"======\"\n    echo \"\
         \"\n  done\n  exit 1\nfi\nhead -n 100 \"${VCPKG_ROOT}/buildtrees/ffmpeg/build-${{ matrix.job.vcpkg-triplet }}-rel-out.log\"\
@@ -134,12 +136,21 @@ jobs:
 
         '
     - name: Build rustdesk
+      env:
+        OPSLINX_MACOS_TARGET: ${{ matrix.job.cross-target }}
       run: "if [ \"${{ matrix.job.target }}\" = \"aarch64-apple-darwin\" ]; then\n  MIN_MACOS_VERSION=\"12.3\"\n  sed -i -e \"s/MACOSX_DEPLOYMENT_TARGET\\\
         =[0-9]*.[0-9]*/MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}/\" build.py\n  sed -i -e \"s/platform :osx, '.*'/platform :osx,\
         \ '${MIN_MACOS_VERSION}'/\" flutter/macos/Podfile\n  sed -i -e \"s/osx_minimum_system_version = \\\"[0-9]*.[0-9]*\\\"/osx_minimum_system_version\
         \ = \\\"${MIN_MACOS_VERSION}\\\"/\" Cargo.toml\n  sed -i -e \"s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET\
         \ = ${MIN_MACOS_VERSION};/\" flutter/macos/Runner.xcodeproj/project.pbxproj\nfi\n./build.py --flutter --hwcodec --unix-file-copy-paste\
         \ ${{ matrix.job.extra-build-args }}\n"
+    - name: Check that the cross-built app contains ARM64
+      if: matrix.job.cross-target != ''
+      shell: bash
+      run: |
+        test "$(lipo -archs target/release/librustdesk.dylib)" = arm64
+        test "$(lipo -archs flutter/build/macos/Build/Products/Release/g3Fernwartung.app/Contents/MacOS/g3Fernwartung)" = arm64
+        test "$(lipo -archs flutter/build/macos/Build/Products/Release/g3Fernwartung.app/Contents/MacOS/service)" = arm64
     - name: create unsigned dmg
       if: env.UPLOAD_ARTIFACT == 'true'
       run: 'CREATE_DMG="$(command -v create-dmg)"
