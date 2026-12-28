@@ -10,7 +10,7 @@ core_version_line = re.compile(r'(?m)^' + re.escape(core_version) + r'\s*$')
 assert str(source['run_id'])==os.environ['SOURCE_RUN'],'Wrong source run'
 for f in source['files']:
  p=inputs/f['file'];assert p.name==f['file'] and p.is_file();assert hashlib.sha256(p.read_bytes()).hexdigest()==f['sha256'],'Source artifact hash mismatch'
-checks=[];packaging_adjustments=[];publicly_trusted_signature=False
+checks=[];packaging_adjustments=[];publicly_trusted_signature=False;corresponding_source=None
 def run(args,**kw):return subprocess.run(args,check=True,**kw)
 if kind=='linux':
  packages=list(inputs.glob('*.deb'));assert len(packages)==1
@@ -67,7 +67,11 @@ else:
  expected=re.findall(r'pub extern "C" fn (\w+)\(', (root/'src/bridge_generated.io.rs').read_text())
  assert all('_'+name in exports for name in expected),'Native bridge export missing'
  signing_identity=os.environ.get('OPSLINX_MACOS_SIGNING_IDENTITY')
+ if source['source_commit']==os.environ['GITHUB_SHA']:
+  corresponding_source=run_path(str(root/'g3-build/macos-corresponding-source.py'))['package_source'](root,out,source)
+  checks+=['Corresponding source, submodule and release notices packaged']
  if signing_identity:
+  assert corresponding_source, 'Prepare the exact corresponding source before signing and notarization'
   assert signing_identity.startswith('Developer ID Application: '), 'An Apple Developer ID Application identity is required'
   run(['bash',str(root/'.github/scripts/sign-macos-app.sh'),str(app),signing_identity,str(root/'flutter/macos/Runner/Release.entitlements')])
   with tempfile.TemporaryDirectory() as notary_dir:
@@ -93,8 +97,15 @@ else:
   finally:
    if gui.poll() is None:gui.terminate();gui.wait(timeout=15)
  checks+=['native GUI stays running for 10 seconds; screenshot captured','all committed Rust wire symbols exported']
- dmg=out/f'g3-OpsLinX-{version}-macos-{arch}.dmg';stage=out/'dmg-stage';stage.mkdir();run(['ditto',str(app),str(stage/app.name)]);(stage/'Applications').symlink_to('/Applications');run(['hdiutil','create','-volname','g3 OpsLinX','-srcfolder',str(stage),'-ov','-format','UDZO',str(dmg)]);shutil.rmtree(stage);shutil.rmtree(app)
+ dmg=out/f'g3-OpsLinX-{version}-macos-{arch}.dmg';stage=out/'dmg-stage';stage.mkdir();run(['ditto',str(app),str(stage/app.name)]);(stage/'Applications').symlink_to('/Applications')
+ if corresponding_source:
+  shutil.copyfile(root/'LICENCE',stage/'AGPL-3.0.txt')
+  shutil.copyfile(out/'Quellcode und Lizenz.txt',stage/'Quellcode und Lizenz.txt')
+ run(['hdiutil','create','-volname','g3 OpsLinX','-srcfolder',str(stage),'-ov','-format','UDZO',str(dmg)]);shutil.rmtree(stage);shutil.rmtree(app)
  checks+=['Mach-O native architecture','g3 URL registration','bundle identifier','native --version launch']
 files=list(out.glob('*.deb' if kind=='linux' else '*.dmg'));assert len(files)==1
 record={'version':version,'platform':kind,'arch':arch,'source':source,'finalization_commit':os.environ['GITHUB_SHA'],'finalization_run':os.environ['GITHUB_RUN_ID'],'checks':checks,'packaging_adjustments':packaging_adjustments,'publicly_trusted_signature':publicly_trusted_signature,'interactive_connection_acceptance':False,'tested_os':('Ubuntu 22.04' if kind=='linux' else 'macOS '+pyplatform.mac_ver()[0]),'configured_minimum_os':(data.get('LSMinimumSystemVersion') if kind=='macos' else None),'files':[{'file':p.name,'size':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}for p in files]}
-(out/'validation.json').write_text(json.dumps(record,indent=2));(out/'SHA256SUMS').write_text(''.join(f"{f['sha256']}  {f['file']}\n" for f in record['files']))
+if corresponding_source:
+ record['corresponding_source']=corresponding_source
+checksum_files=record['files']+([corresponding_source] if corresponding_source else [])
+(out/'validation.json').write_text(json.dumps(record,indent=2));(out/'SHA256SUMS').write_text(''.join(f"{f['sha256']}  {f['file']}\n" for f in checksum_files))
