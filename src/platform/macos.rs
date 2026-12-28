@@ -4,6 +4,7 @@
 
 mod update_temp;
 mod verified_dmg;
+pub(crate) mod opslinx_update;
 
 #[cfg(test)]
 #[path = "macos/verified_dmg_tests.rs"]
@@ -58,8 +59,7 @@ const UPDATE_CLEANUP_FAILED_AFTER_COMMIT: &str = "UPDATE_CLEANUP_FAILED_AFTER_CO
 // App-only update transaction used when launchd jobs are absent or intentionally stopped.
 // Keep its verification, staging, bundle rollback, and cleanup aligned with update.scpt.
 const PRIVILEGED_UPDATE_BODY: &str = r#"
-	on run {app_name, cur_pid, source_path, user_name, restore_owner, expected_sha256, expected_bundle_id}
-	    set app_bundle to "/Applications/" & app_name & ".app"
+	on run {app_name, cur_pid, source_path, user_name, restore_owner, expected_sha256, expected_bundle_id, app_bundle}
 	    set app_bundle_q to quoted form of app_bundle
 	    set installed_info_q to quoted form of (app_bundle & "/Contents/Info.plist")
 	    set source_path_q to quoted form of source_path
@@ -313,7 +313,7 @@ impl UpdateSource {
     }
 }
 
-fn update_daemon_agent(agent_plist_file: String, update_source: UpdateSource) -> ResultType<()> {
+fn update_daemon_agent(agent_plist_file: String, update_source: UpdateSource, app_bundle: &str) -> ResultType<()> {
     let update_script_file = "update.scpt";
     let Some(update_script) = PRIVILEGES_SCRIPTS_DIR.get_file(update_script_file) else {
         bail!("Failed to find {}", update_script_file);
@@ -332,7 +332,8 @@ fn update_daemon_agent(agent_plist_file: String, update_source: UpdateSource) ->
             .arg(&get_active_username())
             .arg(&current_pid)
             .arg(update_source_path)
-            .arg(expected_sha256);
+            .arg(expected_sha256)
+            .arg(app_bundle);
         match cmd.output() {
             Err(e) => {
                 log::error!("run osascript failed: {}", e);
@@ -965,6 +966,10 @@ fn update_me_from_app_dir(app_dir: String) -> ResultType<()> {
 }
 
 fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
+    update_me_from_source_at(update_source, &format!("/Applications/{}.app", crate::get_app_name()))
+}
+
+fn update_me_from_source_at(update_source: UpdateSource, app_bundle: &str) -> ResultType<()> {
     let app_name = crate::get_app_name();
     validate_install_app_name(&app_name)?;
     let is_installed_daemon = is_installed_daemon(false);
@@ -978,7 +983,7 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
     if is_installed_daemon && !is_service_stopped {
         let agent = format!("{}_server.plist", crate::get_full_name());
         let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
-        update_daemon_agent(agent_plist_file, update_source)?;
+        update_daemon_agent(agent_plist_file, update_source, app_bundle)?;
     } else {
         let (update_source_path, expected_sha256) = update_source.into_script_args();
         let expected_bundle_id = get_bundle_id()
@@ -994,6 +999,7 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
             .arg(if is_installed_daemon { "0" } else { "1" })
             .arg(expected_sha256)
             .arg(expected_bundle_id)
+            .arg(app_bundle)
             .output();
         match output {
             Ok(output) if !output.status.success() => {
@@ -1018,12 +1024,12 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
         if crate::common::is_server_running() {
             // This process hosts the backend. A new GUI could reuse our IPC and
             // skip starting its own backend, leaving it "Not ready" when we exit.
-            return relaunch_after_update_exit(&app_name);
+            return relaunch_after_update_exit(&app_name, app_bundle);
         }
     }
     match Command::new("open")
         .arg("-n")
-        .arg(&format!("/Applications/{}.app", app_name))
+        .arg(app_bundle)
         .status()
     {
         Ok(status) if !status.success() => {
@@ -1039,7 +1045,7 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
     Ok(())
 }
 
-fn relaunch_after_update_exit(app_name: &str) -> ResultType<()> {
+fn relaunch_after_update_exit(app_name: &str, app_bundle: &str) -> ResultType<()> {
     // The update caller cleans up and quits this GUI after we return. Waiting
     // in a separate process lets that caller finish instead of blocking its exit.
     // The shell's kill -0 only checks whether our PID exists; it does not kill us.
@@ -1056,7 +1062,7 @@ fi
     Command::new("/bin/sh")
         .args(["-c", RELAUNCH, app_name])
         .arg(std::process::id().to_string())
-        .arg(format!("/Applications/{}.app", app_name))
+        .arg(app_bundle)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

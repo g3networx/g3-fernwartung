@@ -14,7 +14,9 @@
 
 The configured deployment targets are 10.14 for Intel and 12.3 for Apple Silicon. These build settings are not proof of operation on all older macOS versions. Report actual tested systems separately.
 
-The build uses an ad-hoc integrity signature. It is not an Apple Developer ID signature and is not notarized. Windows SignPath approval does not sign/notarize macOS software. macOS screen-recording and accessibility consent must be granted through the operating system by the device owner; the application does not bypass these controls.
+The Apple Silicon workflow produces a lab preview with an ad-hoc signature when `OPSLINX_MACOS_SIGNING_IDENTITY` is unset. For distribution, set it to the Apple Developer ID Application identity and provide `MACOS_P12_BASE64`, `MACOS_P12_PASSWORD`, `OPSLINX_MACOS_NOTARY_API_KEY`, `OPSLINX_MACOS_NOTARY_KEY_ID`, and `OPSLINX_MACOS_NOTARY_ISSUER` as GitHub Actions secrets. The workflow notarizes the signed app and staples its ticket before packaging it.
+
+Moving from an ad-hoc preview to the Developer ID app requires manual installation and a fresh grant of macOS Screen Recording and Accessibility. For subsequent updates, the installed and candidate bundles must satisfy each other's designated requirements and have the same Apple Developer ID team and bundle identifier. Before adding `macos_in_app_update_verified: true` to a platform release, verify a real update between two such signed builds on the MacBook and test both permissions without granting either again.
 
 ## Linux
 
@@ -24,7 +26,7 @@ Architectures are `amd64` / x86_64 and `arm64` / aarch64. The validation workflo
 
 ## Updates and disclosure
 
-These are FullClients. Non-Windows clients direct the user to the platform download page and never execute the Windows MSI updater. A source/build provenance record accompanies every package. No customer enrollment tokens, credentials or private signing keys belong in the source, artifacts or release manifests.
+These are FullClients. macOS uses the platform-specific feed at `/client/platform/<kind>/update.json` and the existing verified DMG installer. Linux directs users to the platform download page. A source/build provenance record accompanies every package. Keep customer enrollment tokens, credentials and private signing keys out of the source, artifacts and release manifests.
 
 ## Native-library preserving UI rebuild and session acceptance
 

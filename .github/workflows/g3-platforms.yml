@@ -24,7 +24,7 @@ env:
   VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
   VCPKG_CMAKE_VERSION: 4.3.0
   UPLOAD_ARTIFACT: 'true'
-  VERSION: 1.5.3-g3.62.20061
+  VERSION: 1.5.3-g3.62.20062
   CARGO_BUILD_JOBS: '2'
   VCPKG_MAX_CONCURRENCY: '2'
   FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -160,11 +160,21 @@ jobs:
     - name: Record macOS provenance
       shell: bash
       run: python3 g3-build/platform-provenance.py macos "${{ matrix.job.arch }}"
+    - name: Import the OpsLinX Developer ID
+      if: inputs.build_scope == 'macos_arm64' && vars.OPSLINX_MACOS_SIGNING_IDENTITY != ''
+      uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071
+      with:
+        p12-file-base64: ${{ secrets.MACOS_P12_BASE64 }}
+        p12-password: ${{ secrets.MACOS_P12_PASSWORD }}
     - name: Finalize and verify the ARM64 bundle
       if: inputs.build_scope == 'macos_arm64' && env.UPLOAD_ARTIFACT == 'true'
       shell: bash
       env:
         SOURCE_RUN: ${{ github.run_id }}
+        OPSLINX_MACOS_SIGNING_IDENTITY: ${{ vars.OPSLINX_MACOS_SIGNING_IDENTITY }}
+        OPSLINX_MACOS_NOTARY_API_KEY: ${{ secrets.OPSLINX_MACOS_NOTARY_API_KEY }}
+        OPSLINX_MACOS_NOTARY_KEY_ID: ${{ secrets.OPSLINX_MACOS_NOTARY_KEY_ID }}
+        OPSLINX_MACOS_NOTARY_ISSUER: ${{ secrets.OPSLINX_MACOS_NOTARY_ISSUER }}
       run: |
         bundle=flutter/build/macos/Build/Products/Release/g3Fernwartung.app/Contents/Info.plist
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$bundle")" = "$G3_MACOS_BUILD_NUMBER"

@@ -1,7 +1,7 @@
 """Public, manifest-pinned client downloads."""
 import base64,json,re
 from pathlib import Path
-from flask import abort,render_template,send_file
+from flask import abort,jsonify,render_template,send_file
 ROOT=Path('/opt/rustdesk-client')
 def install(app,m):
  def platform_release():
@@ -22,6 +22,19 @@ def install(app,m):
    result[kind]=item
   return result
  app.jinja_env.globals['platform_downloads']=platform_release
+ @app.get('/client/platform/<kind>/update.json')
+ def macos_update(kind):
+  if kind not in ('macos_arm64','macos_intel'):abort(404)
+  item=platform_release().get(kind)
+  if (not item or item.get('publicly_trusted_signature') is not True
+      or item.get('macos_in_app_update_verified') is not True):abort(404)
+  version=item.get('version')
+  size=item.get('size')
+  if not isinstance(version,str) or not re.fullmatch(r'\d+\.\d+\.\d+-g3\.\d+\.\d+',version):abort(404)
+  if type(size) is not int or not 0<size<=150000000:abort(404)
+  response=jsonify(version=version,sha256=item['sha256'],size=size)
+  response.headers['Cache-Control']='no-store'
+  return response
  @app.get('/client/platform/<kind>')
  def platform_file(kind):
   item=platform_release().get(kind)

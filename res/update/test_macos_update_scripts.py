@@ -43,7 +43,7 @@ class MacosUpdateScriptTests(unittest.TestCase):
                     script = script.replace("/tmp/RustDesk-service/ipc_service", path)
                     script = script.replace("/tmp/RustDesk-$uid/ipc", path)
                     command = subprocess.check_output(
-                        ["osascript", "-e", script, "test", "0", "", ""],
+                        ["osascript", "-e", script, "test", "0", "", "", "/Applications/RustDesk.app"],
                         text=True,
                         timeout=10,
                     )

@@ -2804,6 +2804,18 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    #[cfg(target_os = "macos")]
+    if key == "opslinx-macos-check-update" {
+        return match crate::platform::macos::opslinx_update::check() {
+            Ok(version) => serde_json::json!({"version": version}),
+            Err(error) => serde_json::json!({"error": error.to_string()}),
+        }.to_string();
+    } else if let Some(version) = key.strip_prefix("opslinx-macos-install-update:") {
+        return match crate::platform::macos::opslinx_update::install(version) {
+            Ok(()) => serde_json::json!({"started": true}),
+            Err(error) => serde_json::json!({"error": error.to_string()}),
+        }.to_string();
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {
@@ -2885,7 +2897,7 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
     }
     // Metadata verification performs blocking network requests. Keep this key on
     // the asynchronous FFI path to avoid blocking the calling Flutter isolate.
-    if key.starts_with("verified-download-url-") {
+    if key.starts_with("verified-download-url-") || key.starts_with("opslinx-macos-") {
         return SyncReturn("error:unsupported".to_owned());
     }
     SyncReturn(main_get_common(key))

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_hbb/g3_enrollment.dart';
@@ -41,6 +42,10 @@ class _G3UpdateState extends State<_G3UpdateDialog> {
   }
 
   Future<void> check() async {
+    if (!kIsWeb && Platform.isMacOS) {
+      await checkMac();
+      return;
+    }
     try {
       final r = await http
           .get(Uri.https('linx.g3nx.net', '/client/update-v2.json'))
@@ -68,8 +73,52 @@ class _G3UpdateState extends State<_G3UpdateDialog> {
     }
   }
 
+  Future<void> checkMac() async {
+    try {
+      final result = jsonDecode(await bind.mainGetCommon(
+          key: 'opslinx-macos-check-update')) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        final version = result['version'];
+        release = version is String ? {'version': version} : null;
+        message = result['error'] as String? ?? (version is String
+            ? 'Build ${version.split('.').last} ist verfügbar.'
+            : 'Dieser macOS-Client ist aktuell.');
+        busy = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        message = 'macOS-Updateprüfung derzeit nicht möglich.';
+        busy = false;
+      });
+    }
+  }
+
+  Future<void> installMac(String version) async {
+    setState(() {
+      busy = true;
+      message = 'macOS-Update wird heruntergeladen und geprüft …';
+    });
+    String? error;
+    try {
+      final result = jsonDecode(await bind.mainGetCommon(
+          key: 'opslinx-macos-install-update:$version')) as Map<String, dynamic>;
+      error = result['error'] as String?;
+    } catch (_) {
+      error = 'Das macOS-Update konnte nicht installiert werden.';
+    }
+    if (mounted) setState(() {
+      message = error ?? 'OpsLinX wird mit dem neuen Build gestartet.';
+      busy = error == null;
+    });
+  }
+
   Future<void> update() async {
     if (busy || release == null) return;
+    if (!kIsWeb && Platform.isMacOS) {
+      await installMac(release!['version'] as String);
+      return;
+    }
     if (g3IsAdhoc()) {
       setState(() => message = 'Bitte die neue Soforthilfe separat herunterladen und erst nach Ende aller Fernwartungen öffnen. Dieser Client bleibt aktiv.');
       return;
