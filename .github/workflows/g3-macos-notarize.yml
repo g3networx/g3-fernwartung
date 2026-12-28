@@ -1,0 +1,107 @@
+name: OpsLinX macOS Developer ID and notarization
+
+on:
+  workflow_call:
+    inputs:
+      build_run:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful ARM64 build run from this exact Git commit
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: opslinx-macos-notarize-${{ inputs.build_run }}
+  cancel-in-progress: false
+
+jobs:
+  verify-origin:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify the source run and its ARM64 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.build_run }}
+        shell: bash
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              .conclusion == "success" and .event == "workflow_dispatch" and
+              .head_sha == $sha and .path == ".github/workflows/g3-platforms.yml"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" |
+            jq -e --arg name "g3-macos-aarch64-$GITHUB_SHA" \
+              '[.artifacts[] | select(.name == $name and (.expired | not))] | length == 1'
+
+  notarize-arm64:
+    needs: verify-origin
+    runs-on: macos-26
+    timeout-minutes: 75
+    environment: macos-notarization
+    steps:
+      - name: Check out the exact release and submodule sources
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Download the exact ARM64 build
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          name: g3-macos-aarch64-${{ github.sha }}
+          path: input
+      - name: Check signing configuration without printing credentials
+        env:
+          SIGN_IDENTITY: ${{ vars.OPSLINX_MACOS_SIGNING_IDENTITY }}
+          MACOS_P12_BASE64: ${{ secrets.MACOS_P12_BASE64 }}
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+          OPSLINX_MACOS_NOTARY_API_KEY: ${{ secrets.OPSLINX_MACOS_NOTARY_API_KEY }}
+          OPSLINX_MACOS_NOTARY_KEY_ID: ${{ secrets.OPSLINX_MACOS_NOTARY_KEY_ID }}
+          OPSLINX_MACOS_NOTARY_ISSUER: ${{ secrets.OPSLINX_MACOS_NOTARY_ISSUER }}
+        shell: bash
+        run: |
+          [[ "$SIGN_IDENTITY" == 'Developer ID Application: '* ]] || {
+            echo 'Set OPSLINX_MACOS_SIGNING_IDENTITY in the macos-notarization environment.' >&2
+            exit 1
+          }
+          for name in MACOS_P12_BASE64 MACOS_P12_PASSWORD OPSLINX_MACOS_NOTARY_API_KEY OPSLINX_MACOS_NOTARY_KEY_ID OPSLINX_MACOS_NOTARY_ISSUER; do
+            if [[ -z "${!name}" ]]; then
+              printf 'Missing environment secret %s\n' "$name" >&2
+              exit 1
+            fi
+          done
+      - name: Import the Developer ID Application identity
+        uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071
+        with:
+          p12-file-base64: ${{ secrets.MACOS_P12_BASE64 }}
+          p12-password: ${{ secrets.MACOS_P12_PASSWORD }}
+      - name: Sign, notarize and verify the lab artifact
+        env:
+          SOURCE_RUN: ${{ inputs.build_run }}
+          OPSLINX_MACOS_SIGNING_IDENTITY: ${{ vars.OPSLINX_MACOS_SIGNING_IDENTITY }}
+          OPSLINX_MACOS_NOTARY_API_KEY: ${{ secrets.OPSLINX_MACOS_NOTARY_API_KEY }}
+          OPSLINX_MACOS_NOTARY_KEY_ID: ${{ secrets.OPSLINX_MACOS_NOTARY_KEY_ID }}
+          OPSLINX_MACOS_NOTARY_ISSUER: ${{ secrets.OPSLINX_MACOS_NOTARY_ISSUER }}
+        shell: bash
+        run: python3 g3-build/finalize-platform.py macos aarch64
+      - name: Upload the signed artifact for MacBook acceptance
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: g3-notarized-macos-aarch64-${{ inputs.build_run }}
+          path: |
+            verified/*.dmg
+            verified/*.zip
+            verified/*.txt
+            verified/validation.json
+            verified/notary-*.json
+            verified/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30

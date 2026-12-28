@@ -10,8 +10,19 @@ name: g3 OpsLinX RustDesk 1.5.3 Linux and macOS lab packages
         - macos
         - linux
         - macos_arm64
+        - notarize_macos_arm64
         default: all
+      macos_build_number:
+        description: Optional macOS ARM64 build number for a successive update candidate
+        type: string
+      macos_lab_update_base:
+        description: Optional HTTPS platform-feed base for the macOS ARM64 lab baseline
+        type: string
+      macos_notary_build_run:
+        description: Existing successful ARM64 run ID, only for notarize_macos_arm64
+        type: string
 permissions:
+  actions: read
   contents: read
 concurrency:
   group: g3-platforms-${{ github.ref }}-${{ inputs.build_scope }}
@@ -29,6 +40,11 @@ env:
   VCPKG_MAX_CONCURRENCY: '2'
   FLUTTER_SUPPRESS_ANALYTICS: 'true'
 jobs:
+  notarize-macos:
+    if: inputs.build_scope == 'notarize_macos_arm64'
+    uses: ./.github/workflows/g3-macos-notarize.yml
+    with:
+      build_run: ${{ inputs.macos_notary_build_run }}
   build-for-macOS:
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
@@ -44,6 +60,21 @@ jobs:
         persist-credentials: false
     - name: Check native Swift bridge declarations
       run: python3 g3-build/check-macos-bridge.py
+    - name: Configure the macOS build and lab feed
+      if: inputs.build_scope == 'macos_arm64'
+      env:
+        BUILD_NUMBER: ${{ inputs.macos_build_number }}
+        LAB_UPDATE_BASE: ${{ inputs.macos_lab_update_base }}
+      shell: bash
+      run: |
+        if [[ -n "$BUILD_NUMBER" ]]; then
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]] || exit 1
+          printf 'VERSION=%s.%s\n' "${VERSION%.*}" "$BUILD_NUMBER" >> "$GITHUB_ENV"
+        fi
+        if [[ -n "$LAB_UPDATE_BASE" ]]; then
+          [[ "$LAB_UPDATE_BASE" =~ ^https://[a-zA-Z0-9.-]+(/[a-zA-Z0-9_/-]+)?$ ]] || exit 1
+          printf 'OPSLINX_MACOS_UPDATE_BASE=%s\n' "$LAB_UPDATE_BASE" >> "$GITHUB_ENV"
+        fi
     - name: Apply g3 configuration and platform safeguards
       shell: bash
       run: 'git -C libs/hbb_common apply --check "$GITHUB_WORKSPACE/g3-build/hbb-common.patch"
@@ -160,21 +191,11 @@ jobs:
     - name: Record macOS provenance
       shell: bash
       run: python3 g3-build/platform-provenance.py macos "${{ matrix.job.arch }}"
-    - name: Import the OpsLinX Developer ID
-      if: inputs.build_scope == 'macos_arm64' && vars.OPSLINX_MACOS_SIGNING_IDENTITY != ''
-      uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071
-      with:
-        p12-file-base64: ${{ secrets.MACOS_P12_BASE64 }}
-        p12-password: ${{ secrets.MACOS_P12_PASSWORD }}
     - name: Finalize and verify the ARM64 bundle
       if: inputs.build_scope == 'macos_arm64' && env.UPLOAD_ARTIFACT == 'true'
       shell: bash
       env:
         SOURCE_RUN: ${{ github.run_id }}
-        OPSLINX_MACOS_SIGNING_IDENTITY: ${{ vars.OPSLINX_MACOS_SIGNING_IDENTITY }}
-        OPSLINX_MACOS_NOTARY_API_KEY: ${{ secrets.OPSLINX_MACOS_NOTARY_API_KEY }}
-        OPSLINX_MACOS_NOTARY_KEY_ID: ${{ secrets.OPSLINX_MACOS_NOTARY_KEY_ID }}
-        OPSLINX_MACOS_NOTARY_ISSUER: ${{ secrets.OPSLINX_MACOS_NOTARY_ISSUER }}
       run: |
         bundle=flutter/build/macos/Build/Products/Release/g3Fernwartung.app/Contents/Info.plist
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$bundle")" = "$G3_MACOS_BUILD_NUMBER"
@@ -209,7 +230,7 @@ jobs:
         if-no-files-found: ignore
         retention-days: 14
     timeout-minutes: 360
-    if: ${{ inputs.build_scope != 'linux' }}
+    if: ${{ inputs.build_scope == 'all' || inputs.build_scope == 'macos' || inputs.build_scope == 'macos_arm64' }}
   build-rustdesk-linux:
     name: build rustdesk linux ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.on }}

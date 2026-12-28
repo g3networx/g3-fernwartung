@@ -12,6 +12,24 @@ for f in source['files']:
  p=inputs/f['file'];assert p.name==f['file'] and p.is_file();assert hashlib.sha256(p.read_bytes()).hexdigest()==f['sha256'],'Source artifact hash mismatch'
 checks=[];packaging_adjustments=[];publicly_trusted_signature=False;corresponding_source=None
 def run(args,**kw):return subprocess.run(args,check=True,**kw)
+
+def notarize(payload, staple_target, credentials, receipt_path):
+ with tempfile.TemporaryDirectory() as notary_dir:
+  key=Path(notary_dir)/'notary.p8'
+  key.touch(mode=0o600)
+  key.write_text(credentials['API_KEY'])
+  result=subprocess.check_output([
+   'xcrun','notarytool','submit',str(payload),'--key',str(key),
+   '--key-id',credentials['KEY_ID'],'--issuer',credentials['ISSUER'],
+   '--wait','--output-format','json',
+  ],text=True,timeout=1500)
+ receipt=json.loads(result)
+ receipt_path.write_text(json.dumps({key:receipt.get(key) for key in ('id','status')},indent=2))
+ if receipt.get('status')!='Accepted':
+  raise RuntimeError(f"Apple notarization returned {receipt.get('status')} for submission {receipt.get('id')}")
+ run(['xcrun','stapler','staple',str(staple_target)])
+ run(['xcrun','stapler','validate',str(staple_target)])
+
 if kind=='linux':
  packages=list(inputs.glob('*.deb'));assert len(packages)==1
  run([sys.executable,str(root/'g3-build/repack-linux.py'),str(packages[0])],cwd=out,env=dict(os.environ,VERSION=version))
@@ -45,8 +63,10 @@ else:
    app=out/'g3Fernwartung.app';run(['ditto',str(apps[0]),str(app)])
   finally:run(['hdiutil','detach',str(mount)])
  info=app/'Contents/Info.plist';data=plistlib.loads(info.read_bytes());data['CFBundleIdentifier']='de.g3networx.fernwartung';data['CFBundleName']='g3 OpsLinX';data['CFBundleDisplayName']='g3 OpsLinX';data['G3BuildVersion']=version;data['CFBundleURLTypes']=[{'CFBundleTypeRole':'Editor','CFBundleURLName':'de.g3networx.fernwartung','CFBundleURLSchemes':['g3fernwartung']}];info.write_bytes(plistlib.dumps(data))
- if os.environ.get('G3_MACOS_BUILD_NUMBER'):
-  assert data['CFBundleVersion']==version.rsplit('.',1)[-1]==os.environ['G3_MACOS_BUILD_NUMBER'], 'Bundle build number disagrees with release provenance'
+ if os.environ.get('G3_MACOS_BUILD_NUMBER') or os.environ.get('OPSLINX_MACOS_SIGNING_IDENTITY'):
+  expected_build=version.rsplit('.',1)[-1]
+  assert expected_build.isascii() and expected_build.isdecimal() and data['CFBundleVersion']==expected_build, 'Bundle build number disagrees with release provenance'
+  assert os.environ.get('G3_MACOS_BUILD_NUMBER',expected_build)==expected_build, 'Build environment disagrees with release provenance'
   checks+=['CFBundleVersion matches the release build number']
  from runpy import run_path
  packaging_adjustments=run_path(str(root/'g3-build/macos-prune-swift.py'))['prune'](app,arch)
@@ -73,36 +93,43 @@ else:
  if signing_identity:
   assert corresponding_source, 'Prepare the exact corresponding source before signing and notarization'
   assert signing_identity.startswith('Developer ID Application: '), 'An Apple Developer ID Application identity is required'
+  notary_credentials={key:os.environ.pop(f'OPSLINX_MACOS_NOTARY_{key}') for key in ('API_KEY','KEY_ID','ISSUER')}
+  assert all(notary_credentials.values()), 'Complete Apple notarization credentials are required'
   run(['bash',str(root/'.github/scripts/sign-macos-app.sh'),str(app),signing_identity,str(root/'flutter/macos/Runner/Release.entitlements')])
-  with tempfile.TemporaryDirectory() as notary_dir:
-   key=Path(notary_dir)/'notary.p8';key.touch(mode=0o600);key.write_text(os.environ['OPSLINX_MACOS_NOTARY_API_KEY'])
-   archive=Path(notary_dir)/'OpsLinX.zip';run(['ditto','-c','-k','--keepParent',str(app),str(archive)])
-   result=subprocess.check_output(['xcrun','notarytool','submit',str(archive),'--key',str(key),'--key-id',os.environ['OPSLINX_MACOS_NOTARY_KEY_ID'],'--issuer',os.environ['OPSLINX_MACOS_NOTARY_ISSUER'],'--wait','--output-format','json'],text=True,timeout=900)
-   notarization=json.loads(result)
-   assert notarization.get('status')=='Accepted',f"Apple notarization returned {notarization.get('status', 'no status')}"
-  run(['xcrun','stapler','staple',str(app)]);run(['xcrun','stapler','validate',str(app)])
+  with tempfile.TemporaryDirectory() as app_archive:
+   archive=Path(app_archive)/'OpsLinX.zip'
+   run(['ditto','-c','-k','--keepParent',str(app),str(archive)])
+   notarize(archive,app,notary_credentials,out/'notary-app.json')
   run(['spctl','--assess','--type','execute',str(app)])
-  publicly_trusted_signature=True
   checks+=['Apple Developer ID signature and stapled notarization']
  else:
   run(['codesign','--force','--deep','--sign','-',str(app)])
   checks+=['Local ad-hoc integrity signature for lab use']
  run(['codesign','--verify','--deep','--strict',str(app)])
- result=subprocess.run([str(exe),'--version'],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=30);(out/'launch-smoke.log').write_text(result.stdout);assert result.returncode==0 and core_version_line.search(result.stdout),'Native macOS executable smoke failed'
- with (out/'gui-smoke.log').open('w') as log:
-  gui=subprocess.Popen([str(exe)],stdout=log,stderr=subprocess.STDOUT)
-  try:
-   time.sleep(10);assert gui.poll() is None,'macOS GUI exited during startup'
-   run(['screencapture','-x',str(out/'client-preview.png')])
-  finally:
-   if gui.poll() is None:gui.terminate();gui.wait(timeout=15)
- checks+=['native GUI stays running for 10 seconds; screenshot captured','all committed Rust wire symbols exported']
+ if not signing_identity:
+  result=subprocess.run([str(exe),'--version'],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=30);(out/'launch-smoke.log').write_text(result.stdout);assert result.returncode==0 and core_version_line.search(result.stdout),'Native macOS executable smoke failed'
+  with (out/'gui-smoke.log').open('w') as log:
+   gui=subprocess.Popen([str(exe)],stdout=log,stderr=subprocess.STDOUT)
+   try:
+    time.sleep(10);assert gui.poll() is None,'macOS GUI exited during startup'
+    run(['screencapture','-x',str(out/'client-preview.png')])
+   finally:
+    if gui.poll() is None:gui.terminate();gui.wait(timeout=15)
+  checks+=['native --version launch', 'native GUI stays running for 10 seconds; screenshot captured']
+ checks+=['all committed Rust wire symbols exported']
  dmg=out/f'g3-OpsLinX-{version}-macos-{arch}.dmg';stage=out/'dmg-stage';stage.mkdir();run(['ditto',str(app),str(stage/app.name)]);(stage/'Applications').symlink_to('/Applications')
  if corresponding_source:
   shutil.copyfile(root/'LICENCE',stage/'AGPL-3.0.txt')
   shutil.copyfile(out/'Quellcode und Lizenz.txt',stage/'Quellcode und Lizenz.txt')
  run(['hdiutil','create','-volname','g3 OpsLinX','-srcfolder',str(stage),'-ov','-format','UDZO',str(dmg)]);shutil.rmtree(stage);shutil.rmtree(app)
- checks+=['Mach-O native architecture','g3 URL registration','bundle identifier','native --version launch']
+ if signing_identity:
+  run(['codesign','--sign',signing_identity,'--timestamp',str(dmg)])
+  notarize(dmg,dmg,notary_credentials,out/'notary-dmg.json')
+  run(['codesign','--verify','--strict',str(dmg)])
+  run(['spctl','-a','-t','open','--context','context:primary-signature',str(dmg)])
+  publicly_trusted_signature=True
+  checks+=['Developer ID-signed DMG and stapled Gatekeeper ticket']
+ checks+=['Mach-O native architecture','g3 URL registration','bundle identifier']
 files=list(out.glob('*.deb' if kind=='linux' else '*.dmg'));assert len(files)==1
 record={'version':version,'platform':kind,'arch':arch,'source':source,'finalization_commit':os.environ['GITHUB_SHA'],'finalization_run':os.environ['GITHUB_RUN_ID'],'checks':checks,'packaging_adjustments':packaging_adjustments,'publicly_trusted_signature':publicly_trusted_signature,'interactive_connection_acceptance':False,'tested_os':('Ubuntu 22.04' if kind=='linux' else 'macOS '+pyplatform.mac_ver()[0]),'configured_minimum_os':(data.get('LSMinimumSystemVersion') if kind=='macos' else None),'files':[{'file':p.name,'size':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}for p in files]}
 if corresponding_source:

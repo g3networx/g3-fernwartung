@@ -14,7 +14,10 @@ use std::{
 };
 
 const BUNDLE_ID: &str = "de.g3networx.fernwartung";
-const HOST: &str = "https://linx.g3nx.net";
+const UPDATE_BASE: &str = match option_env!("OPSLINX_MACOS_UPDATE_BASE") {
+    Some(base) => base,
+    None => "https://linx.g3nx.net/client/platform",
+};
 const MAX_DMG_BYTES: u64 = 150_000_000;
 static INSTALL: Mutex<()> = Mutex::new(());
 
@@ -197,7 +200,7 @@ fn platform_url() -> String {
     } else {
         "macos_intel"
     };
-    format!("{HOST}/client/platform/{platform}")
+    format!("{UPDATE_BASE}/{platform}")
 }
 
 fn newer_release(app: &Path) -> ResultType<Option<Release>> {

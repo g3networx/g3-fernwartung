@@ -14,9 +14,22 @@
 
 The configured deployment targets are 10.14 for Intel and 12.3 for Apple Silicon. These build settings are not proof of operation on all older macOS versions. Report actual tested systems separately.
 
-The Apple Silicon workflow produces a lab preview with an ad-hoc signature when `OPSLINX_MACOS_SIGNING_IDENTITY` is unset. For distribution, set it to the Apple Developer ID Application identity and provide `MACOS_P12_BASE64`, `MACOS_P12_PASSWORD`, `OPSLINX_MACOS_NOTARY_API_KEY`, `OPSLINX_MACOS_NOTARY_KEY_ID`, and `OPSLINX_MACOS_NOTARY_ISSUER` as GitHub Actions secrets. The workflow notarizes the signed app and staples its ticket before packaging it.
+The Apple Silicon build workflow produces an ad-hoc lab artifact. From the same commit, run **g3 OpsLinX RustDesk 1.5.3 Linux and macOS lab packages** with `build_scope=notarize_macos_arm64` and the successful `macos_notary_build_run` ID. The signing workflow consumes only the exact ARM64 artifact and uploads the verified DMG, corresponding source and notarization receipts. It signs and staples both the app and final DMG, and checks them with Gatekeeper. The signing runner does not launch the application. Neither workflow updates a download selector or deploys to an OpsLinX server.
+
+Configure the `macos-notarization` GitHub environment:
+
+| Type | Name | Value |
+| --- | --- | --- |
+| Variable | `OPSLINX_MACOS_SIGNING_IDENTITY` | Exact certificate name, `Developer ID Application: Name (TEAMID)` |
+| Secret | `MACOS_P12_BASE64` | Base64 of the password-protected `.p12` export containing the certificate and matching private key |
+| Secret | `MACOS_P12_PASSWORD` | Password for the `.p12` export |
+| Secret | `OPSLINX_MACOS_NOTARY_API_KEY` | Full contents of the dedicated App Store Connect team API key `.p8` |
+| Secret | `OPSLINX_MACOS_NOTARY_KEY_ID` | Key ID for that API key |
+| Secret | `OPSLINX_MACOS_NOTARY_ISSUER` | The App Store Connect Issuer ID for the same key |
 
 Moving from an ad-hoc preview to the Developer ID app requires manual installation and a fresh grant of macOS Screen Recording and Accessibility. For subsequent updates, the installed and candidate bundles must satisfy each other's designated requirements and have the same Apple Developer ID team and bundle identifier. Before adding `macos_in_app_update_verified: true` to a platform release, verify a real update between two such signed builds on the MacBook and test both permissions without granting either again.
+
+For acceptance, build two successive `macos_build_number` values with `build_scope=macos_arm64`. Set `macos_lab_update_base` only on the baseline, using an HTTPS fixture that serves `/macos_arm64/update.json` and `/macos_arm64` under that base. Leave the input empty on the successor so it has the production update origin. Sign both with the same Developer ID. Install the baseline and grant both permissions, then offer the notarized successor only on the lab feed. From the baseline's Updates dialog, install the successor and check its footer, live screen and remote mouse control without altering macOS privacy permissions. Record the signed DMG digest and test result before publishing that same file and its source archive.
 
 ## Linux
 
