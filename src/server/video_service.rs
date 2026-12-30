@@ -46,7 +46,7 @@ use scrap::vram::{VRamEncoder, VRamEncoderConfig};
 use scrap::Capturer;
 use scrap::{
     aom::AomEncoderConfig,
-    codec::{Encoder, EncoderCfg},
+    codec::{Encoder, EncoderCfg, Quality},
     record::{Recorder, RecorderContext},
     vpxcodec::{VpxEncoderConfig, VpxVideoCodecId},
     CodecFormat, Display, EncodeInput, TraitCapturer, TraitPixelBuffer,
@@ -64,6 +64,8 @@ use std::{
 
 pub const OPTION_REFRESH: &'static str = "refresh";
 
+#[cfg(windows)]
+mod encoder_load;
 mod static_refresh;
 
 #[cfg(windows)]
@@ -203,7 +205,6 @@ impl VideoFrameController {
         }
     }
 
-    #[tokio::main(flavor = "current_thread")]
     async fn try_wait_next(&mut self, fetched_conn_ids: &mut HashSet<i32>, timeout_millis: u64) {
         if self.send_conn_ids.is_empty() {
             return;
@@ -711,6 +712,10 @@ fn run(vs: VideoService) -> ResultType<()> {
     }
 
     let mut frame_controller = VideoFrameController::new(display_idx);
+    let frame_wait_runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .context("could not initialize video frame wait runtime")?;
 
     let start = time::Instant::now();
     let mut last_check_displays = time::Instant::now();
@@ -744,11 +749,24 @@ fn run(vs: VideoService) -> ResultType<()> {
         capture_height,
     );
     let (mut second_instant, mut send_counter) = (Instant::now(), 0);
+    #[cfg(windows)]
+    let mut next_frame = None;
+    #[cfg(windows)]
+    let mut encoder_load = encoder_load::EncoderLoad::default();
+    #[cfg(windows)]
+    let mut can_reduce_encoder_complexity = vs.source.is_monitor()
+        && codec_format == CodecFormat::VP9
+        && !client_record
+        && !record_incoming;
 
     while sp.ok() {
         #[cfg(windows)]
+        let frame_started = Instant::now();
+        #[cfg(windows)]
+        let previous_spf = spf;
+        #[cfg(windows)]
         check_uac_switch(c.privacy_mode_id, c._capturer_privacy_mode_id)?;
-        check_qos(
+        let _requested_quality = check_qos(
             &mut encoder,
             &mut quality,
             &mut spf,
@@ -815,7 +833,20 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         let time = now - start;
         let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
-        let res = match c.frame(spf) {
+        let capture_started = Instant::now();
+        let captured = c.frame(spf);
+        #[cfg(windows)]
+        if matches!(&captured, Ok(frame) if frame.valid()) {
+            log::trace!(
+                "video timing capture display={} frame_time_ms={} elapsed_us={}",
+                display_idx,
+                ms,
+                capture_started.elapsed().as_micros()
+            );
+        }
+        #[cfg(not(windows))]
+        let _ = capture_started;
+        let res = match captured {
             Ok(frame) => {
                 repeat_encode_counter = 0;
                 if frame.valid() {
@@ -881,6 +912,33 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
+                    #[cfg(windows)]
+                    if let Some(encode_time) =
+                        result.encode_time.filter(|_| can_reduce_encoder_complexity)
+                    {
+                        let enabled =
+                            matches!(_requested_quality, Quality::Balanced | Quality::Low);
+                        let last_input = CLICK_TIME
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                            .max(MOUSE_MOVE_TIME.load(std::sync::atomic::Ordering::Relaxed));
+                        let input_active = last_input > 0
+                            && hbb_common::get_time().saturating_sub(last_input) < 400;
+                        if let Some(reduced) = encoder_load.observe(
+                            enabled,
+                            Instant::now(),
+                            encode_time,
+                            spf,
+                            input_active,
+                        ) {
+                            match encoder.set_reduced_complexity(reduced) {
+                                Ok(()) => log::trace!("VP9 reduced encoding complexity: {reduced}"),
+                                Err(err) => {
+                                    can_reduce_encoder_complexity = false;
+                                    log::warn!("Could not adapt VP9 encoding complexity: {err}");
+                                }
+                            }
+                        }
+                    }
                     static_refresh.on_frame_encoded(&result);
                     frame_controller.set_send(now, result.send_conn_ids);
                     send_counter += 1;
@@ -1013,17 +1071,47 @@ fn run(vs: VideoService) -> ResultType<()> {
             if vs.source.is_monitor() {
                 check_privacy_mode_changed(&sp, display_idx, &c)?;
             }
-            frame_controller.try_wait_next(&mut fetched_conn_ids, 300);
+            frame_wait_runtime.block_on(frame_controller.try_wait_next(&mut fetched_conn_ids, 300));
             // break if all connections have received current frame
             if fetched_conn_ids.len() >= frame_controller.send_conn_ids.len() {
                 break;
             }
+        }
+        if wait_begin.elapsed() >= Duration::from_millis(100) {
+            hbb_common::throttled_log!(
+                Duration::from_secs(10),
+                debug,
+                "Video frame wait for display {} took {} ms ({} of {} subscribers notified)",
+                display_idx,
+                wait_begin.elapsed().as_millis(),
+                fetched_conn_ids.len(),
+                frame_controller.send_conn_ids.len()
+            );
         }
         DISPLAY_CONN_IDS.lock().unwrap().remove(&display_idx);
 
         let elapsed = now.elapsed();
         // may need to enable frame(timeout)
         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
+        #[cfg(windows)]
+        {
+            // Count capture preparation in the frame period. Keep the next deadline
+            // when the scheduler wakes us slightly late, but never replay missed ticks.
+            let scheduled = if previous_spf == spf {
+                next_frame.unwrap_or(frame_started)
+            } else {
+                frame_started
+            };
+            let deadline = scheduled + spf;
+            let finished = Instant::now();
+            next_frame = Some(deadline.max(finished));
+            if let Some(wait) = deadline.checked_duration_since(finished) {
+                if !wait.is_zero() {
+                    std::thread::sleep(wait);
+                }
+            }
+        }
+        #[cfg(not(windows))]
         if elapsed < spf {
             std::thread::sleep(spf - elapsed);
         }
@@ -1297,10 +1385,26 @@ fn handle_one_frame(
     })?;
 
     let mut send_conn_ids: HashSet<i32> = Default::default();
-    let mut vpx_no_output = false;
     let first = *first_frame;
     *first_frame = false;
-    match encoder.encode_to_message(frame, ms) {
+    #[cfg(windows)]
+    let encode_started = Instant::now();
+    let encoded = encoder.encode_to_message(frame, ms);
+    #[cfg(windows)]
+    let encode_time = encoded.is_ok().then(|| encode_started.elapsed());
+    #[cfg(windows)]
+    if let Some(elapsed) = encode_time {
+        log::trace!(
+            "video timing encode display={} frame_time_ms={} elapsed_us={}",
+            display,
+            ms,
+            elapsed.as_micros()
+        );
+    }
+    // VPx may skip a frame for rate control. It does not indicate a failed
+    // encoder, and writing an error for every skip can block the capture loop.
+    let vpx_no_output = matches!(&encoded, Err(err) if err.is::<scrap::VpxNoOutput>());
+    match encoded {
         Ok(mut vf) => {
             *encode_fail_counter = 0;
             *encoder_warmed_up = true;
@@ -1314,8 +1418,10 @@ fn handle_one_frame(
                 .map(|r| r.write_message(&msg, width, height));
             send_conn_ids = sp.send_video_frame(msg);
         }
+        Err(_) if vpx_no_output => {
+            *encode_fail_counter = 0;
+        }
         Err(e) => {
-            vpx_no_output = e.is::<scrap::VpxNoOutput>();
             *encode_fail_counter += 1;
             // Encoding errors are not frequent except on Android
             if !cfg!(target_os = "android") {
@@ -1349,6 +1455,8 @@ fn handle_one_frame(
     Ok(static_refresh::FrameEncodeResult {
         send_conn_ids,
         vpx_no_output,
+        #[cfg(windows)]
+        encode_time,
     })
 }
 
@@ -1470,7 +1578,7 @@ fn check_qos(
     send_counter: &mut usize,
     second_instant: &mut Instant,
     name: &str,
-) -> ResultType<()> {
+) -> ResultType<Quality> {
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     *spf = video_qos.spf();
     if *ratio != video_qos.ratio() {
@@ -1495,8 +1603,7 @@ fn check_qos(
         video_qos.update_display_data(&name, *send_counter);
         *send_counter = 0;
     }
-    drop(video_qos);
-    Ok(())
+    Ok(video_qos.latest_quality())
 }
 
 pub fn set_take_screenshot(source: VideoSource, display_idx: usize, sid: String, tx: Sender) {

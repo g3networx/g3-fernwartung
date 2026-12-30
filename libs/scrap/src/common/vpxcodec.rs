@@ -15,10 +15,12 @@ use super::vpx::{vp8e_enc_control_id::*, vpx_codec_err_t::*, *};
 use crate::{generate_call_macro, generate_call_ptr_macro, Error, Result};
 use hbb_common::bytes::Bytes;
 use std::os::raw::{c_int, c_uint};
-use std::{ptr, slice};
+use std::{marker::PhantomData, ptr, slice};
 
 generate_call_macro!(call_vpx, false);
 generate_call_ptr_macro!(call_vpx_ptr);
+
+const VP9_SPEED: i32 = 7;
 
 #[derive(Debug)]
 pub struct VpxNoOutput;
@@ -140,7 +142,7 @@ impl EncoderApi for VpxEncoder {
                     Higher numbers (7 or 8) will be lower quality but more manageable for lower latency
                     use cases and also for lower CPU power devices such as mobile.
                     */
-                    call_vpx!(vpx_codec_control_(&mut ctx, VP8E_SET_CPUUSED as _, 7,));
+                    call_vpx!(vpx_codec_control_(&mut ctx, VP8E_SET_CPUUSED as _, VP9_SPEED,));
                     // set row level multi-threading
                     /*
                     as some people in comments and below have already commented,
@@ -218,6 +220,15 @@ impl EncoderApi for VpxEncoder {
         c.rc_max_quantizer = q_max;
         c.rc_target_bitrate = Self::bitrate(self.width as _, self.height as _, ratio);
         call_vpx!(vpx_codec_enc_config_set(&mut self.ctx, &c));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn set_reduced_complexity(&mut self, reduced: bool) -> ResultType<()> {
+        if self.id == VpxVideoCodecId::VP9 {
+            let speed = if reduced { 8 } else { VP9_SPEED };
+            call_vpx!(vpx_codec_control_(&mut self.ctx, VP8E_SET_CPUUSED as _, speed));
+        }
         Ok(())
     }
 

@@ -11,6 +11,9 @@ fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default
 fn folder() -> PathBuf { Config::file().parent().unwrap().join("g3-session-journal") }
 #[derive(Clone, Serialize, Deserialize)]
 struct Record { event:String, sequence:u64, started:u64, elapsed:u64, closed:bool, interrupted:bool, peer_id:String, kind:String, pid:u32, #[serde(default, skip_serializing_if="Option::is_none")] switch_id:Option<String> }
+
+#[cfg(windows)]
+mod windows_journal;
 fn store(r:&Record) -> std::io::Result<()> {
     let dir=folder();
     std::fs::create_dir_all(&dir)?;
@@ -89,6 +92,12 @@ impl Session {
         }
         let session_event=event.clone();
         let mut r=Record{event,sequence:0,started:now(),elapsed:0,closed:false,interrupted:false,peer_id:peer,kind:kind.to_owned(),pid:std::process::id(),switch_id};
+        #[cfg(windows)]
+        let mut journal = windows_journal::Journal::create(&folder(), &r).map_err(|error| {
+            log::warn!("Initial session journal write failed: {error}");
+            "Session journal unavailable"
+        })?;
+        #[cfg(not(windows))]
         if let Err(error) = store(&r) {
             log::warn!("Initial session journal write failed: {error}");
             return Err("Session journal unavailable");
@@ -100,7 +109,11 @@ impl Session {
             let mut journal_warning = false;
             loop {
                 r.elapsed=clock.elapsed().as_secs();r.sequence+=1;r.closed=s.load(Ordering::SeqCst);
-                match store(&r) {
+                #[cfg(windows)]
+                let saved = journal.write(&r);
+                #[cfg(not(windows))]
+                let saved = store(&r);
+                match saved {
                     Ok(()) => {
                         last_stored = Instant::now();
                         journal_warning = false;
@@ -119,7 +132,12 @@ impl Session {
                 if let Some(c)=c.as_ref(){if !key.is_empty() && (r.closed || last_send.elapsed()>=Duration::from_secs(20)) {
                     last_send=Instant::now();
                     if r.closed {let _=lease(c,&r.event,"end",&key);} else {match lease(c,&r.event,"pulse",&key){Ok(true)=>last_ok=Instant::now(),Ok(false)=>{state.store(ADMISSION_EXPIRED,Ordering::SeqCst);},Err(_)=>{if last_ok.elapsed()>=Duration::from_secs(75){state.store(ADMISSION_EXPIRED,Ordering::SeqCst);}}}}
-                    if report(c,&r,&key) && r.closed {let _=std::fs::remove_file(folder().join(format!("{}.json",r.event)));}
+                    if report(c,&r,&key) && r.closed {
+                        #[cfg(windows)]
+                        let _ = std::fs::remove_file(&journal.path);
+                        #[cfg(not(windows))]
+                        let _ = std::fs::remove_file(folder().join(format!("{}.json",r.event)));
+                    }
                 }}
                 if r.closed{break;}std::thread::sleep(Duration::from_secs(1));
             }
@@ -132,10 +150,25 @@ pub fn recovery() {
     static ONCE:std::sync::Once=std::sync::Once::new();
     ONCE.call_once(||{std::thread::spawn(||loop{
         if let Some(c)=http(){let key=Config::get_option("g3-activity-token");if !key.is_empty(){
-            if let Ok(files)=std::fs::read_dir(folder()){for file in files.flatten(){let path=file.path();if path.extension().and_then(|x|x.to_str())!=Some("json"){continue;}
-                let mut r:Record=match std::fs::read(&path).ok().and_then(|b|serde_json::from_slice(&b).ok()){Some(r)=>r,None=>continue};
+            if let Ok(files)=std::fs::read_dir(folder()){for file in files.flatten(){let path=file.path();
+                let extension = path.extension().and_then(|x|x.to_str());
+                let record = match extension {
+                    Some("json") => std::fs::read(&path).ok().and_then(|b|serde_json::from_slice(&b).ok()),
+                    #[cfg(windows)]
+                    Some("g3j") => windows_journal::Journal::read(&path),
+                    _ => None,
+                };
+                let Some(mut r): Option<Record> = record else { continue; };
                 if !r.closed && alive(r.pid){continue;}
-                if !r.closed {r.closed=true;r.interrupted=true;r.sequence+=1;if store(&r).is_err(){continue;}}
+                if !r.closed {
+                    r.closed=true;r.interrupted=true;r.sequence+=1;
+                    let saved = match extension {
+                        #[cfg(windows)]
+                        Some("g3j") => windows_journal::Journal::finish_recovery(&path, &r),
+                        _ => store(&r),
+                    };
+                    if saved.is_err(){continue;}
+                }
                 let _=lease(&c,&r.event,"end",&key);if report(&c,&r,&key){let _=std::fs::remove_file(path);}
             }}
         }}std::thread::sleep(Duration::from_secs(30));
