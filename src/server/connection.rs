@@ -1275,8 +1275,9 @@ impl Connection<'_> {
                     }
                 }
                 _ = second_timer.tick() => {
-                    if conn.g3_session.as_ref().map(|s| !s.valid()).unwrap_or(false) {
-                        conn.on_close("Customer session admission expired", true).await;
+                    if let Some(reason) = conn.g3_session.as_ref().and_then(|s| s.failure_reason()) {
+                        conn.send_close_reason_no_retry(reason).await;
+                        conn.on_close(reason, true).await;
                         break;
                     }
                     #[cfg(windows)]
