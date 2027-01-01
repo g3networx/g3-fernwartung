@@ -40,6 +40,8 @@ lazy_static::lazy_static! {
 
 #[cfg(not(target_os = "android"))]
 mod retry;
+#[cfg(windows)]
+mod windows_image;
 
 #[cfg(not(target_os = "android"))]
 fn valid_rgba_dimensions(width: i32, height: i32, data_len: usize) -> Option<(usize, usize)> {
@@ -59,6 +61,8 @@ const SUPPORTED_FORMATS: &[ClipboardFormat] = &[
     ClipboardFormat::Rtf,
     ClipboardFormat::ImageRgba,
     ClipboardFormat::ImagePng,
+    #[cfg(windows)]
+    ClipboardFormat::Special(windows_image::PNG_FORMAT),
     ClipboardFormat::ImageSvg,
     #[cfg(feature = "unix-file-copy-paste")]
     ClipboardFormat::FileUrl,
@@ -265,6 +269,8 @@ fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardS
         }
     }
     if let Some(ctx) = ctx.as_mut() {
+        #[cfg(windows)]
+        windows_image::prepare_received(&mut to_update_data);
         to_update_data = append_owner_marker(to_update_data, side);
         if let Err(e) = ctx.set(&to_update_data) {
             log::debug!("Failed to set clipboard: {}", e);
@@ -379,6 +385,8 @@ impl ClipboardContext {
                 return Ok(vec![]);
             }
         }
+        #[cfg(windows)]
+        let data = windows_image::normalize_captured(data);
         Ok(data)
     }
 
